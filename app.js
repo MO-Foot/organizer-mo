@@ -313,7 +313,7 @@ const btns = (delAct, id) => `<div class="row" style="margin-top:6px">${delAct ?
 function editEvent(e, occ, preset){
   e = e || Object.assign({area:'altro', date:today(), recur:'', skip:[]}, preset || {});
   const isNew = !e.id;
-  modal(`<form><h2 style="margin-top:0">${isNew ? 'Nuovo impegno' : 'Impegno'}</h2>
+  modal(`<form><h2 style="margin-top:0">${isNew ? 'Nuovo · impegno' : 'Impegno'}</h2>
     ${!isNew && e.recur && occ ? `<div class="card small" style="margin-bottom:10px">Si ripete ${e.recur === 'weekly' ? 'ogni settimana' : 'ogni 2 settimane'}. Stai guardando il ${fmtD(occ)}.
       <div class="row" style="margin-top:6px"><button type="button" class="btn sm" data-act="skipOcc" data-id="${e.id}" data-d="${occ}">Salta solo questa data</button></div></div>` : ''}
     <label class="fld"><span>Titolo</span><input name="title" value="${esc(e.title)}" required></label>
@@ -325,13 +325,16 @@ function editEvent(e, occ, preset){
       <label class="fld"><span>Fino al (facoltativo)</span><input type="date" name="until" value="${esc(e.until)}"></label></div>
     <div class="two"><label class="fld"><span>Per chi (famiglia)</span><select name="who"><option value="">—</option>${['Tutti', ...PEOPLE].map(p => `<option ${e.who === p ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
       <label class="fld"><span>&nbsp;</span><label class="row small"><input type="checkbox" name="mo" ${e.mo ? 'checked' : ''}> ci devo essere io (accompagno/prendo)</label></label></div>
+    <div class="two"><label class="fld"><span>Classe (facoltativa)</span><select name="classId" id="ev-cls"><option value="">—</option>${clsList().map(c => `<option value="${c.id}" ${c.id === e.classId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="fld"><span>Allievo/a (facoltativo)</span><select name="studentId" id="ev-stu">${stuOpts(e.classId, e.studentId)}</select></label></div>
     <label class="fld"><span>Note</span><textarea name="note">${esc(e.note)}</textarea></label>
     ${e.skip && e.skip.length ? `<p class="small muted">Date saltate: ${e.skip.sort().map(fmtShort).join(', ')} <button type="button" class="btn sm ghost" data-act="unskip" data-id="${e.id}">ripristina</button></p>` : ''}
     ${btns(isNew ? '' : 'delEvent', e.id)}</form>`, fd => {
     if(fd.end && fd.start && fd.end <= fd.start){ toast('L\'orario di fine è prima dell\'inizio'); return false; }
-    Object.assign(e, {title:fd.title.trim(), area:fd.area, date:fd.date, start:fd.start, end:fd.end, recur:fd.recur, until:fd.until, who:fd.who, mo:!!fd.mo, note:fd.note});
+    Object.assign(e, {title:fd.title.trim(), area:fd.classId ? 'scuola' : fd.area, date:fd.date, start:fd.start, end:fd.end, recur:fd.recur, until:fd.until, who:fd.who, mo:!!fd.mo, classId:fd.classId || '', studentId:fd.studentId || '', note:fd.note});
     put('events', e); toast('Salvato');
   });
+  const cs = $('#ev-cls'); if(cs) cs.onchange = () => { $('#ev-stu').innerHTML = stuOpts(cs.value, ''); };
 }
 ACT.delEvent = d => { if(confirm('Eliminare questo impegno' + (D.events[d.id].recur ? ' e tutte le ripetizioni' : '') + '?')){ del('events', d.id); closeModal(); } };
 ACT.skipOcc = d => { const e = D.events[d.id]; e.skip = [...(e.skip || []), d.d]; put('events', e); closeModal(); toast('Data saltata'); };
@@ -341,7 +344,7 @@ ACT.unskip = d => { const e = D.events[d.id]; e.skip = []; put('events', e); clo
 function editDeadline(x, preset){
   x = x || Object.assign({area:'altro', date:'', done:false, check:[]}, preset || {});
   const isNew = !x.id;
-  modal(`<form><h2 style="margin-top:0">${isNew ? 'Nuova scadenza o cosa da fare' : 'Scadenza'}</h2>
+  modal(`<form><h2 style="margin-top:0">${isNew ? 'Nuovo · da fare' : 'Da fare'}</h2>
     <label class="fld"><span>Cosa</span><input name="title" value="${esc(x.title)}" required></label>
     <div class="two"><label class="fld"><span>Ambito</span>${areaSel(x.area)}</label>
       <label class="fld"><span>Entro il (vuoto = senza data)</span><input type="date" name="date" value="${esc(x.date)}"></label></div>
@@ -383,9 +386,7 @@ ACT.delDeadline = d => { if(confirm('Eliminare questa scadenza?')){ del('deadlin
 ACT.dlDone = (d, t) => { const x = D.deadlines[d.id]; x.done = t.checked; x.doneAt = t.checked ? today() : ''; put('deadlines', x); render();
   const sb = $('#mbox [data-act="editStuB"]'); if(sb && !$('#modal').classList.contains('hidden')) ACT.stu({id:sb.dataset.id}); };
 ACT.dlCheck = (d, t) => { const x = D.deadlines[d.id]; x.check[+d.i].ok = t.checked; if(x.check.every(c => c.ok) && !x.done && confirm('Tutti i sotto-passi sono fatti: segno la scadenza come fatta?')) x.done = true; put('deadlines', x); render(); };
-ACT.newDl = d => editDeadline(null, {area:d.area || 'altro'});
 ACT.editDl = d => editDeadline(D.deadlines[d.id]);
-ACT.newEv = d => editEvent(null, null, {area:d.area || 'altro', date:d.date || today(), who:d.who || ''});
 
 function dlItem(x){
   const nOk = (x.check || []).filter(c => c.ok).length, n = (x.check || []).length;
@@ -401,7 +402,7 @@ function dlItem(x){
 function dlBlock(area, opts = {}){
   const list = all('deadlines').filter(x => !area || x.area === area).sort(byDate);
   const open = list.filter(x => !x.done), done = list.filter(x => x.done);
-  return `<div class="row"><h2 class="grow">${opts.title || 'Scadenze e cose da fare'}</h2><button class="btn sm" data-act="newDl" data-area="${area || ''}">+ Aggiungi</button></div>
+  return `<div class="row"><h2 class="grow">${opts.title || 'Scadenze e cose da fare'}</h2><button class="btn sm" data-act="quick" data-area="${area || ''}">+ Nuovo</button></div>
     <div class="list">${open.map(dlItem).join('') || '<p class="muted">Niente in sospeso.</p>'}</div>
     ${done.length ? `<details style="margin-top:8px"><summary class="muted small">Fatte (${done.length})</summary><div class="list" style="margin-top:6px">${done.map(dlItem).join('')}</div></details>` : ''}`;
 }
@@ -449,14 +450,14 @@ function vWeek(){
   const flat = [];
   const html = days.map(d => {
     const its = itemsOn(d).filter(x => !hide.has(x.area));
-    return `<div class="day ${d === t ? 'today' : ''} ${its.length ? '' : 'empty'}"><div class="dh"><span><b>${WD[wdIdx(d)]}</b> ${fmtShort(d)}</span><button class="add" data-act="newEv" data-date="${d}" title="Aggiungi impegno">＋</button></div>
+    return `<div class="day ${d === t ? 'today' : ''} ${its.length ? '' : 'empty'}"><div class="dh"><span><b>${WD[wdIdx(d)]}</b> ${fmtShort(d)}</span><button class="add" data-act="quick" data-date="${d}" title="Aggiungi impegno">＋</button></div>
       ${its.map(x => { flat.push(x); return `<div class="it ${x.k === 'dl' ? 'dl' : ''} ${x.done ? 'done' : ''} ${x.clash ? 'clash' : ''}" style="--c:${areaVar(x.area)}" data-act="openW" data-i="${flat.length - 1}" title="${x.clash ? 'Si sovrappone a un altro impegno' : ''}">${x.start ? `<div class="t">${x.start}${x.end ? '–' + x.end : ''}${x.clash ? ' ⚠' : ''}</div>` : ''}${x.k === 'dl' ? '⚑ ' : ''}${esc(x.title)}${x.mo ? ' <span title="ci sei tu">🚗</span>' : ''}${x.k === 'g' ? ' <span class="muted" title="da Google Calendar">ᴳ</span>' : ''}</div>`; }).join('')}</div>`;
   }).join('');
   WCACHE = flat;
   const m1 = parseD(mon), m2 = parseD(sun);
   return `<div class="weekbar"><h1 class="grow">Settimana ${m1.getDate()} ${MESI[m1.getMonth()]} – ${m2.getDate()} ${MESI[m2.getMonth()]} ${m2.getFullYear()}</h1>
       <button class="btn" data-act="wk" data-d="-1">‹</button><button class="btn" data-act="wk" data-d="0">Oggi</button><button class="btn" data-act="wk" data-d="1">›</button>
-      ${gcalBtn()}<button class="btn pri" data-act="newEv">+ Impegno</button></div>
+      ${gcalBtn()}<button class="btn pri" data-act="quick">+ Nuovo</button></div>
     <div class="chips" style="margin-bottom:10px">${AREA_KEYS.map(k => `<span class="chip ${hide.has(k) ? 'off' : ''}" data-act="hideA" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
     ${overdue.length ? `<div class="card" style="border-color:var(--bad);margin-bottom:10px"><b class="late">In ritardo:</b> ${overdue.map(x => `<a href="#" data-act="editDl" data-id="${x.id}">${esc(x.title)}</a>`).join(' · ')}</div>` : ''}
     ${UI.week === 0 ? todaySchool() : ''}<div class="week">${html}</div>
@@ -475,7 +476,7 @@ function vDeadlines(){
   list.forEach(x => { if(!x.date) g.none.push(x); else if(x.date < t) g.late.push(x); else if(diffD(t, x.date) <= 14) g.two.push(x); else g.later.push(x); });
   const done = all('deadlines').filter(x => x.done && (!UI.dlArea || x.area === UI.dlArea)).sort(byDate).reverse();
   const sec = (h, arr) => arr.length ? `<h2>${h} <span class="muted small">(${arr.length})</span></h2><div class="list">${arr.map(dlItem).join('')}</div>` : '';
-  return `<div class="row"><h1 class="grow">Da fare e scadenze</h1><button class="btn pri" data-act="quick">+ Da fare</button></div>
+  return `<div class="row"><h1 class="grow">Da fare e scadenze</h1><button class="btn pri" data-act="quick" data-area="${UI.dlArea || ''}">+ Nuovo</button></div>
     <div class="chips" style="margin:8px 0"><span class="chip ${UI.dlArea ? 'off' : ''}" data-act="dlArea" data-a="">Tutte</span>${AREA_KEYS.map(k => `<span class="chip ${UI.dlArea === k ? '' : 'off'}" data-act="dlArea" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
     ${gtasksBlock()}${sec('In ritardo', g.late)}${sec('Prossimi 14 giorni', g.two)}${sec('Più avanti', g.later)}${sec('Senza data', g.none)}
     ${!list.length ? '<p class="muted">Niente in sospeso. 🎉</p>' : ''}
@@ -489,7 +490,7 @@ function vFamily(){
   const card = p => {
     const mine = ev.filter(e => e.who === p || e.who === 'Tutti');
     const rec = mine.filter(e => e.recur).sort((a, b) => wdIdx(a.date) - wdIdx(b.date) || (a.start || '').localeCompare(b.start || ''));
-    return `<div class="card"><div class="row"><h3 class="grow" style="margin:0">${esc(p)}</h3><button class="btn sm" data-act="newEv" data-area="famiglia" data-who="${esc(p)}">+ attività</button></div>
+    return `<div class="card"><div class="row"><h3 class="grow" style="margin:0">${esc(p)}</h3><button class="btn sm" data-act="quick" data-area="famiglia" data-who="${esc(p)}">+ Nuovo</button></div>
       ${rec.length ? `<div class="list" style="margin-top:8px">${rec.map(e => `<div class="li" data-act="editEv" data-id="${e.id}" style="cursor:pointer"><div class="body"><b>${WDL[wdIdx(e.date)]}</b> ${e.start ? e.start + (e.end ? '–' + e.end : '') : ''}<br>${esc(e.title)} ${e.mo ? '🚗' : ''}</div></div>`).join('')}</div>` : '<p class="muted small">Nessuna attività fissa.</p>'}</div>`;
   };
   return areaHead('famiglia', 'Attività fisse e variabili di Valentina, Gloria e Giulia. 🚗 = ci devi essere tu (e conta nei conflitti di orario).')
@@ -577,9 +578,11 @@ ACT.cdcEdit = d => { const c = D.classes[d.id]; modal(`<form><h2 style="margin-t
 /* promemoria della classe (vanno anche nei «Da fare») */
 function remBlock(cid, sid){
   const R = all('deadlines').filter(x => sid ? x.studentId === sid : x.classId === cid).sort(byDate);
+  const E = all('events').filter(e => (sid ? e.studentId === sid : e.classId === cid) && (e.recur || e.date >= today())).sort(byDate);
   const open = R.filter(x => !x.done), done = R.filter(x => x.done).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
-  return `<div class="row" style="margin-top:8px"><h3 class="grow" style="margin:0">Promemoria${open.length ? ` <span class="muted small">(${open.length})</span>` : ''}</h3><button class="btn sm pri" data-act="newRem" data-c="${cid}" data-s="${sid || ''}">+ Promemoria</button></div>
-    ${open.length ? `<div class="list" style="margin-top:6px">${open.map(dlItem).join('')}</div>` : `<p class="muted small" style="margin:4px 0">Niente in sospeso${sid ? ' per questo allievo' : ' per questa classe'}. I promemoria finiscono anche nei «Da fare».</p>`}
+  return `<div class="row" style="margin-top:8px"><h3 class="grow" style="margin:0">Da fare e appuntamenti${open.length ? ` <span class="muted small">(${open.length})</span>` : ''}</h3><button class="btn sm pri" data-act="quick" data-c="${cid}" data-s="${sid || ''}">+ Nuovo</button></div>
+    ${open.length ? `<div class="list" style="margin-top:6px">${open.map(dlItem).join('')}</div>` : E.length ? '' : `<p class="muted small" style="margin:4px 0">Niente in sospeso${sid ? ' per questo allievo' : ' per questa classe'}. Quello che aggiungi qui finisce anche nei «Da fare» o nella Settimana.</p>`}
+    ${E.length ? `<div class="list" style="margin-top:6px">${E.map(e => `<div class="li" data-act="editEv" data-id="${e.id}" style="cursor:pointer;border-left:4px solid ${areaVar(e.area)}"><span class="when" style="width:105px">${e.recur ? 'ogni ' + WD[wdIdx(e.date)] : fmtD(e.date)}</span><div class="body">${e.start ? `<span class="muted small">${e.start}${e.end ? '–' + e.end : ''}</span> ` : ''}${esc(e.title)}</div></div>`).join('')}</div>` : ''}
     ${done.length ? `<details><summary class="muted small">Fatti (${done.length})</summary><div class="list" style="margin-top:6px">${done.map(dlItem).join('')}</div></details>` : ''}`;
 }
 ACT.newRem = d => quickAdd('', {classId:d.c, studentId:d.s || ''});
@@ -1059,7 +1062,7 @@ ACT.delPn = d => { del('pnotes', d.id); ACT.pl({id:d.p}); };
 /* ================= vista: scout ================= */
 function vScout(){
   return areaHead('scout', 'Le valutazioni stanno in Scout Manager. Qui pianifichi i sabati: apri il sabato e scrivi la partita; salta quelli della pausa invernale.')
-    + `<div class="row"><h2 class="grow">Prossime 8 settimane</h2><button class="btn sm" data-act="newEv" data-area="scout">+ Partita</button></div>
+    + `<div class="row"><h2 class="grow">Prossime 8 settimane</h2><button class="btn sm" data-act="quick" data-area="scout">+ Nuovo</button></div>
     ${(gcalEnsure(today(), addD(today(), 56)), withUp(upcoming('scout', 56), 'Nessuna partita in programma.'))}
     ${dlBlock('scout')}`;
 }
@@ -1067,7 +1070,7 @@ function vScout(){
 /* ================= vista: Partenariato U15 ================= */
 function vU15(){
   return areaHead('u15', 'Partenariato Ticino U15. Gli eventi arrivano anche dal calendario Google «Calcio».')
-    + `<div class="row"><h2 class="grow">Prossime 8 settimane</h2>${gcalBtn()}<button class="btn sm" data-act="newEv" data-area="u15">+ Impegno</button></div>
+    + `<div class="row"><h2 class="grow">Prossime 8 settimane</h2>${gcalBtn()}<button class="btn sm" data-act="quick" data-area="u15">+ Nuovo</button></div>
     ${(gcalEnsure(today(), addD(today(), 56)), withUp(upcoming('u15', 56), 'Niente in programma.'))}
     ${dlBlock('u15')}`;
 }
@@ -1076,7 +1079,7 @@ function vU15(){
 function vCas(){
   return areaHead('cas', 'SUFFP Lugano. Per il modulo serve almeno l\'80% di presenza ai corsi in presenza/sincroni.')
     + dlBlock('cas', {title:'Consegne e certificazioni'})
-    + `<div class="row"><h2 class="grow">Giornate in programma</h2><button class="btn sm" data-act="newEv" data-area="cas">+ Giornata SUFFP</button></div>
+    + `<div class="row"><h2 class="grow">Giornate in programma</h2><button class="btn sm" data-act="quick" data-area="cas">+ Nuovo</button></div>
     ${withUp(upcoming('cas', 60), 'Nessuna giornata di corso inserita. Aggiungile con «+ Giornata SUFFP» (spesso giovedì pomeriggio).')}`;
 }
 
@@ -1308,33 +1311,65 @@ const GUESS = [
   ['famiglia', /\b(valentina|gloria|giulia|bimbe|famiglia|casa|nonn[aio]|zi[aoe]|cpl|compleanno|dentista|igienista|pediatra|medico|dottore|ortodontista)\b/i],
 ];
 function guessArea(t){ for(const [a, re] of GUESS) if(re.test(t)) return a; return 'altro'; }
-function quickAdd(text, link){
-  text = text || ''; const fixed = !!link; link = link || {classId:'', studentId:''};
+/* «+ Nuovo»: un solo modulo per tutto. Senza orario → «da fare»; con orario → impegno nella Settimana.
+   preset: {area, date, who}; link: {classId, studentId} (aperto da una classe o da un allievo) */
+function quickAdd(text, link, preset){
+  text = text || ''; preset = preset || {}; const fixed = !!(link && link.classId); link = link || {classId:'', studentId:''};
   const t = today(), wdN = n => { const d = parseD(t); const w = (d.getDay() + 6) % 7; return addD(t, (n - w + 7) % 7 || 7); };
   const quick = [['', 'Senza data'], [t, 'Oggi'], [addD(t, 1), 'Domani'], [wdN(4), 'Venerdì'], [wdN(0), 'Lunedì'], [addD(t, 7), 'Tra 1 settimana']];
-  modal(`<form><h2 style="margin-top:0">Da fare</h2>
-    <label class="fld"><textarea name="title" rows="2" required placeholder="es. Scrivere alla docente di sostegno per l'allievo di 2C" style="min-height:56px">${esc(text)}</textarea></label>
+  const area0 = link.classId ? 'scuola' : (preset.area && AREAS[preset.area] ? preset.area : 'altro');
+  modal(`<form><h2 style="margin-top:0">Nuovo</h2>
+    <label class="fld"><textarea name="title" rows="2" required placeholder="es. Scrivere alla docente di sostegno per un allievo di 2C" style="min-height:56px">${esc(text)}</textarea></label>
+    <div class="small muted" style="margin:-4px 0 4px">Ambito</div>
     <div class="chips" id="qa-area">${AREA_KEYS.map(k => `<span class="chip" data-act="qaArea" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
-    <input type="hidden" name="area" value="${link.classId ? 'scuola' : 'altro'}"><div class="small" id="qa-link" style="margin-top:8px"></div>
-    <div class="chips" id="qa-date" style="margin-top:10px">${quick.map(([d, n]) => `<span class="chip" data-act="qaDate" data-d="${d}">${n}</span>`).join('')}<input type="date" name="date" style="width:auto;padding:3px 8px"></div>
-    <p class="small muted">L'ambito si sceglie da solo dalle parole che scrivi (classe, Nikolas, CAS, U16…): toccalo per cambiarlo. Invio per salvare.</p>
+    <input type="hidden" name="area" value="${area0}">
+    <div class="two hidden" id="qa-sub" style="margin-top:10px"><label class="fld"><span>Classe (facoltativa)</span><select name="classId" id="qa-cls"><option value="">—</option>${clsList().map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="fld"><span>Allievo/a (facoltativo)</span><select name="studentId" id="qa-stu"></select></label></div>
+    <div class="small muted" style="margin:10px 0 4px">Quando</div>
+    <div class="chips" id="qa-date">${quick.map(([d, n]) => `<span class="chip" data-act="qaDate" data-d="${d}">${n}</span>`).join('')}<input type="date" name="date" value="${esc(preset.date || '')}" style="width:auto;padding:3px 8px"></div>
+    <div class="row small" style="margin-top:8px">Ora <input type="time" name="start" style="width:auto;padding:3px 8px"> – <input type="time" name="end" style="width:auto;padding:3px 8px">
+      <label class="row hidden" id="qa-rec"><input type="checkbox" name="weekly"> ogni settimana</label></div>
+    <p class="small muted" id="qa-kind"></p>
     <div class="row"><button type="button" class="btn sm ghost" data-act="qaMore">Più dettagli…</button><span class="grow"></span><button type="button" class="btn" data-act="close">Annulla</button><button class="btn pri">Salva</button></div></form>`, fd => {
-    put('deadlines', {title:fd.title.trim().replace(/\s+/g, ' '), area:link.classId ? 'scuola' : fd.area, date:fd.date, classId:link.classId, studentId:link.studentId, note:'', done:false, check:[]}); toast('Aggiunto ai «Da fare»');
+    const title = fd.title.trim().replace(/\s+/g, ' '), area = fd.classId ? 'scuola' : fd.area, ln = {classId:fd.classId || '', studentId:fd.studentId || ''};
+    if(fd.start){
+      if(fd.end && fd.end <= fd.start){ toast('L\'orario di fine è prima dell\'inizio'); return false; }
+      put('events', Object.assign({title, area, date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', skip:[], who:preset.who || '', note:''}, ln)); toast('Impegno aggiunto alla Settimana');
+    } else {
+      put('deadlines', Object.assign({title, area, date:fd.date, note:'', done:false, check:[]}, ln)); toast('Aggiunto ai «Da fare»');
+    }
   });
-  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = false;
-  const paint = () => { const a = f.area.value; $$('#qa-area .chip').forEach(c => c.classList.toggle('off', c.dataset.a !== a)); $$('#qa-date .chip').forEach(c => c.classList.toggle('off', c.dataset.d !== f.date.value)); };
-  const showLink = () => { const c = D.classes[link.classId], s = D.students[link.studentId]; $('#qa-link').innerHTML = c || s ? `Collegato a: <b>${esc([c && c.name, s && stuName(s)].filter(Boolean).join(' · '))}</b> <a href="#" data-act="qaUnlink">togli</a>` : ''; };
-  const auto = () => { if(!fixed && ta.value.trim()){ link = linkGuess(ta.value); showLink(); } if(link.classId){ f.area.value = 'scuola'; paint(); return; } if(!manual){ f.area.value = guessArea(ta.value); paint(); } };
-  ACT.qaUnlink = () => { link = {classId:'', studentId:''}; showLink(); };
-  showLink();
-  ta.addEventListener('input', auto); f.date.addEventListener('change', paint);
+  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = !!preset.area || fixed;
+  const setLink = l => { f.classId.value = l.classId || ''; $('#qa-stu').innerHTML = stuOpts(f.classId.value, l.studentId || ''); };
+  const paint = () => {
+    const a = f.area.value; $$('#qa-area .chip').forEach(c => c.classList.toggle('off', c.dataset.a !== a));
+    $$('#qa-date .chip').forEach(c => c.classList.toggle('off', c.dataset.d !== f.date.value));
+    $('#qa-sub').classList.toggle('hidden', a !== 'scuola');
+    $('#qa-rec').classList.toggle('hidden', !f.start.value);
+    $('#qa-kind').textContent = f.start.value ? `Con l'orario diventa un impegno nella Settimana${f.date.value ? '' : ' (oggi)'}.` : 'Senza orario finisce nei «Da fare». Ambito e classe si scelgono da soli da quello che scrivi: toccali per cambiarli. Invio per salvare.';
+  };
+  const auto = () => {
+    if(!fixed && ta.value.trim()){ const l = linkGuess(ta.value); if(l.classId) setLink(l); }
+    if(f.classId.value){ f.area.value = 'scuola'; paint(); return; }
+    if(!manual){ f.area.value = guessArea(ta.value); paint(); }
+  };
+  setLink(link);
+  ta.addEventListener('input', auto); f.date.addEventListener('change', paint); f.start.addEventListener('input', paint);
+  f.classId.addEventListener('change', () => { $('#qa-stu').innerHTML = stuOpts(f.classId.value, ''); if(f.classId.value){ f.area.value = 'scuola'; paint(); } });
   ta.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); f.requestSubmit(); } });
-  ACT.qaArea = d => { manual = true; f.area.value = d.a; paint(); };
+  ACT.qaArea = d => { manual = true; f.area.value = d.a; if(d.a !== 'scuola') setLink({}); paint(); };
   ACT.qaDate = d => { f.date.value = d.d; paint(); };
-  ACT.qaMore = () => { const fd = Object.fromEntries(new FormData(f)); editDeadline(null, {title:fd.title, area:fd.area, date:fd.date, classId:link.classId, studentId:link.studentId}); };
+  ACT.qaMore = () => {
+    const fd = Object.fromEntries(new FormData(f)), base = {title:fd.title, area:fd.classId ? 'scuola' : fd.area, classId:fd.classId || '', studentId:fd.studentId || ''};
+    if(fd.start) editEvent(null, null, Object.assign(base, {date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', who:preset.who || ''}));
+    else editDeadline(null, Object.assign(base, {date:fd.date}));
+  };
   auto(); paint(); ta.focus();
 }
-ACT.quick = () => quickAdd();
+ACT.quick = d => quickAdd('', d && d.c ? {classId:d.c, studentId:d.s || ''} : null, d ? {area:d.area, date:d.date, who:d.who} : {});
+ACT.newDl = d => ACT.quick(d);
+ACT.newEv = d => ACT.quick(d);
+
 document.addEventListener('keydown', e => {
   if(e.key !== 'n' || e.ctrlKey || e.metaKey || e.altKey || !AUTH.uid || !$('#modal').classList.contains('hidden')) return;
   if(/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
