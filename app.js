@@ -222,6 +222,7 @@ function itemsOn(d){
   all('raduni').forEach(r => { if(r.from && d >= r.from && d <= (r.to || r.from)) out.push({k:'rad', area:'u16', title:'Raduno' + (r.title ? ': ' + r.title : ''), ref:r}); });
   all('visits').forEach(v => { if(v.date === d) out.push({k:'vis', area:'dfa', start:v.time, title:`Visita ${v.type} Nikolas`, ref:v}); });
   gcalOn(d).forEach(g => out.push(g));
+  gtasksOn(d).forEach(g => out.push(g));
   out.sort((a, b) => (a.start ? 1 : 0) - (b.start ? 1 : 0) || (a.start || '').localeCompare(b.start || ''));
   /* sovrapposizioni: solo impegni tuoi (in famiglia solo se accompagni tu) */
   const mine = out.filter(x => x.start && x.end && (x.area !== 'famiglia' || x.mo));
@@ -235,15 +236,16 @@ function openItem(x){
   else if(x.k === 'rad') editRaduno(x.ref);
   else if(x.k === 'vis') editVisit(x.ref);
   else if(x.k === 'g') gcalShow(x);
+  else if(x.k === 'gt') go('scadenze');
 }
 
 /* ================= navigazione ================= */
 const ROUTES = [
-  ['settimana', '📅', 'Settimana'], ['scadenze', '⚑', 'Scadenze'], null,
+  ['settimana', '📅', 'Settimana'], ['scadenze', '✓', 'Da fare'], null,
   ['famiglia'], ['scuola'], ['u16'], ['scout'], ['u15'], ['cas'], ['dfa'], null, ['impostazioni', '⚙︎', 'Impostazioni'],
 ];
 function go(h){ location.hash = '#' + h; }
-window.addEventListener('hashchange', () => render());
+window.addEventListener('hashchange', () => { if(location.hash === '#nuovo') bootCapture(); else render(); });
 function renderNav(){
   const cur = (location.hash.slice(1) || 'settimana').split('/')[0];
   $('#side').innerHTML = `<div class="brand">Organizer MO</div>` + ROUTES.map(r => {
@@ -393,6 +395,7 @@ const withUp = (items, empty) => { UPCACHE = items; return upList(items, empty);
 function vWeek(){
   const mon = addD(mondayOf(today()), UI.week * 7), sun = addD(mon, 6);
   gcalEnsure(mon, addD(mon, 7));
+  gtasksEnsure();
   const hide = new Set(UI.hide || []);
   const days = [...Array(7)].map((_, i) => addD(mon, i));
   const t = today();
@@ -427,9 +430,9 @@ function vDeadlines(){
   list.forEach(x => { if(!x.date) g.none.push(x); else if(x.date < t) g.late.push(x); else if(diffD(t, x.date) <= 14) g.two.push(x); else g.later.push(x); });
   const done = all('deadlines').filter(x => x.done && (!UI.dlArea || x.area === UI.dlArea)).sort(byDate).reverse();
   const sec = (h, arr) => arr.length ? `<h2>${h} <span class="muted small">(${arr.length})</span></h2><div class="list">${arr.map(dlItem).join('')}</div>` : '';
-  return `<div class="row"><h1 class="grow">Scadenze</h1><button class="btn pri" data-act="newDl" data-area="${UI.dlArea || ''}">+ Aggiungi</button></div>
+  return `<div class="row"><h1 class="grow">Da fare e scadenze</h1><button class="btn pri" data-act="quick">+ Da fare</button></div>
     <div class="chips" style="margin:8px 0"><span class="chip ${UI.dlArea ? 'off' : ''}" data-act="dlArea" data-a="">Tutte</span>${AREA_KEYS.map(k => `<span class="chip ${UI.dlArea === k ? '' : 'off'}" data-act="dlArea" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
-    ${sec('In ritardo', g.late)}${sec('Prossimi 14 giorni', g.two)}${sec('Più avanti', g.later)}${sec('Senza data', g.none)}
+    ${gtasksBlock()}${sec('In ritardo', g.late)}${sec('Prossimi 14 giorni', g.two)}${sec('Più avanti', g.later)}${sec('Senza data', g.none)}
     ${!list.length ? '<p class="muted">Niente in sospeso. 🎉</p>' : ''}
     ${done.length ? `<details style="margin-top:14px"><summary class="muted">Fatte (${done.length})</summary><div class="list" style="margin-top:6px">${done.map(dlItem).join('')}</div></details>` : ''}`;
 }
@@ -752,7 +755,7 @@ ACT.delLog = d => { if(confirm('Eliminare l\'incontro?')){ del('dfalog', d.id); 
    (non va nel database) e dura un'ora; poi basta un clic su «Google» per rinnovarlo.
    Nel database si salvano solo l'ID client OAuth e quali calendari mostrare (meta/gcal). */
 const GC = {tok:null, exp:0, cache:{}, loading:{}, cals:null, err:''};
-try{ const t = JSON.parse(sessionStorage.getItem('org.gtok')); if(t && t.exp > Date.now()){ GC.tok = t.tok; GC.exp = t.exp; } }catch(e){}
+try{ const t = JSON.parse(sessionStorage.getItem('org.gtok')); if(t && t.exp > Date.now()){ GC.tok = t.tok; GC.exp = t.exp; GC.tasksOk = !!t.tasks; } }catch(e){}
 const gcfg = () => D.meta.gcal || {id:'gcal', clientId:'', cals:[]};
 const gcalLive = () => GC.tok && Date.now() < GC.exp - 30000;
 function gsiLoad(){
@@ -763,15 +766,16 @@ async function gcalConnect(){
   const c = gcfg();
   if(!c.clientId){ go('impostazioni'); toast('Prima inserisci l\'ID client Google'); return; }
   try{ await gsiLoad(); }catch(e){ toast(e.message); return; }
-  const tc = google.accounts.oauth2.initTokenClient({client_id:c.clientId, scope:'https://www.googleapis.com/auth/calendar.readonly', prompt:'',
+  const tc = google.accounts.oauth2.initTokenClient({client_id:c.clientId, scope:'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/tasks', prompt:'',
     callback: async r => {
       if(r.error){ GC.err = r.error; toast('Google: ' + r.error); return; }
       GC.tok = r.access_token; GC.exp = Date.now() + (+r.expires_in || 3600) * 1000; GC.err = ''; GC.cache = {};
-      try{ sessionStorage.setItem('org.gtok', JSON.stringify({tok:GC.tok, exp:GC.exp})); }catch(e){}
-      if(!c.auto2){
+      GC.tasksOk = /auth\/tasks/.test(r.scope || ''); GT.list = null;
+      try{ sessionStorage.setItem('org.gtok', JSON.stringify({tok:GC.tok, exp:GC.exp, tasks:GC.tasksOk})); }catch(e){}
+      if(!c.auto3){
         await gcalList(); c.cals = c.cals || []; const added = [];
-        [[/famiglia/i, 'famiglia'], [/calcio/i, 'auto']].forEach(([re, area]) => { const k = (GC.cals || []).find(x => re.test(x.name)); if(k && !c.cals.some(x => x.id === k.id)){ c.cals.push({id:k.id, name:k.name, area}); added.push(k.name); } });
-        c.auto2 = true; put('meta', c);
+        [[/famiglia/i, 'famiglia'], [/calcio/i, 'auto'], [/scuola/i, 'scuola']].forEach(([re, area]) => { const k = (GC.cals || []).find(x => re.test(x.name)); if(k && !c.cals.some(x => x.id === k.id)){ c.cals.push({id:k.id, name:k.name, area}); added.push(k.name); } });
+        c.auto2 = c.auto3 = true; put('meta', c);
         if(added.length) toast('Collegati: ' + added.join(', ')); else if(!c.cals.length){ go('impostazioni'); toast('Scegli quali calendari mostrare'); }
       }
       render();
@@ -865,6 +869,101 @@ ACT.gcalLoadCals = async () => { await gcalList(); render(); };
 ACT.gcalPick = (d, el) => { const c = gcfg(); c.cals = (c.cals || []).filter(x => x.id !== d.id); if(el.checked) c.cals.push({id:d.id, name:d.n, area:'famiglia'}); put('meta', c); GC.cache = {}; render(); };
 ACT.gcalArea = (d, el) => { const c = gcfg(); const x = (c.cals || []).find(x => x.id === d.id); if(x){ x.area = el.value; put('meta', c); GC.cache = {}; render(); } };
 
+/* ================= Google Tasks =================
+   Le «attività» che crei in Google Calendar, Gmail o con l'assistente vocale entrano nella lista «Da fare».
+   Spuntarle qui le completa anche in Google. */
+const GT = {list:null, loading:false};
+async function tget(url, opt){
+  const r = await fetch('https://tasks.googleapis.com/tasks/v1/' + url, Object.assign({headers:{Authorization:'Bearer ' + GC.tok, 'Content-Type':'application/json'}}, opt || {}));
+  if(r.status === 401){ GC.tok = null; throw new Error('scaduto'); }
+  if(r.status === 403){ GC.tasksOk = false; throw new Error('Google Tasks non autorizzato: attiva la Tasks API e ricollega'); }
+  if(!r.ok) throw new Error('Google Tasks ' + r.status);
+  return r.status === 204 ? {} : r.json();
+}
+function gtasksEnsure(){
+  if(!gcalLive() || !GC.tasksOk || GT.list || GT.loading) return;
+  GT.loading = true;
+  tget('users/@me/lists?maxResults=100').then(j => Promise.all((j.items || []).map(l => tget(`lists/${encodeURIComponent(l.id)}/tasks?showCompleted=false&showHidden=false&maxResults=100`)
+      .then(t => (t.items || []).filter(x => x.title && x.status !== 'completed').map(x => ({id:x.id, list:l.id, listName:l.title, title:x.title, notes:x.notes || '', due:x.due ? x.due.slice(0, 10) : '', area:guessArea(x.title + ' ' + (x.notes || '') + ' ' + l.title)}))))))
+    .then(r => { GT.list = r.flat(); GT.loading = false; render(); })
+    .catch(e => { GT.loading = false; GT.list = []; if(e.message !== 'scaduto') toast(e.message); render(); });
+}
+function gtasksOn(d){ return (GT.list || []).filter(t => t.due === d).map(t => ({k:'gt', area:t.area, title:'☐ ' + t.title, ref:t})); }
+function gtasksBlock(){
+  if(!gcfg().clientId) return '';
+  if(!gcalLive()) return `<div class="card small" style="margin:8px 0">Le attività di Google (Calendar, Gmail, assistente vocale) compaiono qui quando colleghi Google. ${gcalBtn()}</div>`;
+  if(!GC.tasksOk) return `<div class="card small" style="margin:8px 0">Per vedere qui le attività di Google ricollega Google e consenti l'accesso a Google Tasks. <button class="btn sm" data-act="gcalConnect">Ricollega</button></div>`;
+  gtasksEnsure();
+  const L = (GT.list || []).filter(t => !UI.dlArea || t.area === UI.dlArea).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+  if(!GT.list) return '<p class="muted small">Carico le attività di Google…</p>';
+  if(!L.length) return '';
+  return `<h2>Da Google Tasks <span class="muted small">(${L.length})</span> <button class="btn sm ghost" data-act="gtReload">↻</button></h2><div class="list">${L.map(t => `<div class="li" style="border-left:4px solid ${areaVar(t.area)}">
+    <input type="checkbox" data-chg="gtDone" data-id="${esc(t.id)}" title="Fatto (anche in Google)"><div class="body"><div class="row"><span class="ttl grow">${esc(t.title)}</span>${t.due ? `<span class="when">${fmtD(t.due)} · ${relDays(t.due)}</span>` : ''}</div>
+    <div class="row small">${tagA(t.area)} <span class="muted">lista «${esc(t.listName)}»</span> <a href="#" data-act="gtMove" data-id="${esc(t.id)}">sposta nell'organizer</a></div>${t.notes ? `<div class="small muted" style="white-space:pre-wrap">${esc(t.notes)}</div>` : ''}</div></div>`).join('')}</div>`;
+}
+ACT.gtReload = () => { GT.list = null; render(); };
+ACT.gtDone = async (d, el) => {
+  const t = (GT.list || []).find(x => x.id === d.id); if(!t) return;
+  try{ await tget(`lists/${encodeURIComponent(t.list)}/tasks/${encodeURIComponent(t.id)}`, {method:'PATCH', body:JSON.stringify({status:'completed'})}); GT.list = GT.list.filter(x => x !== t); toast('Fatto ✓'); render(); }
+  catch(e){ el.checked = false; toast(e.message); }
+};
+ACT.gtMove = async d => {
+  const t = (GT.list || []).find(x => x.id === d.id); if(!t) return;
+  put('deadlines', {title:t.title, area:t.area, date:t.due, note:t.notes, done:false, check:[]});
+  try{ await tget(`lists/${encodeURIComponent(t.list)}/tasks/${encodeURIComponent(t.id)}`, {method:'PATCH', body:JSON.stringify({status:'completed'})}); }catch(e){}
+  GT.list = GT.list.filter(x => x !== t); toast('Spostato nell\'organizer'); render();
+};
+
+/* ================= cattura veloce ================= */
+const GUESS = [
+  ['dfa', /\b(nikolas|dfa|dpp|mps|ldmps|icorsi|visita (formativa|sommativa))\b/i],
+  ['cas', /\b(cas|suffp|moodle|modulo [ab]|tutorial|artefatto|filippo|cristina)\b/i],
+  ['u15', /\b(u-?15|partenariato)\b/i],
+  ['u16', /\b(u-?16|nazionale|raduno|tyt|coachingeleven)\b/i],
+  ['scout', /\b(scout\w*|osservazione|scout manager)\b/i],
+  ['scuola', new RegExp('\\b(' + CLASSES.join('|') + '|sostegno|docente di sostegno|verific\\w*|allievo|allieva|allievi|classe|consiglio di classe|giudiz\\w*|genitori|direzione|sede)\\b', 'i')],
+  ['famiglia', /\b(valentina|gloria|giulia|bimbe|famiglia|casa|nonni)\b/i],
+];
+function guessArea(t){ for(const [a, re] of GUESS) if(re.test(t)) return a; return 'altro'; }
+function quickAdd(text){
+  text = text || '';
+  const t = today(), wdN = n => { const d = parseD(t); const w = (d.getDay() + 6) % 7; return addD(t, (n - w + 7) % 7 || 7); };
+  const quick = [['', 'Senza data'], [t, 'Oggi'], [addD(t, 1), 'Domani'], [wdN(4), 'Venerdì'], [wdN(0), 'Lunedì'], [addD(t, 7), 'Tra 1 settimana']];
+  modal(`<form><h2 style="margin-top:0">Da fare</h2>
+    <label class="fld"><textarea name="title" rows="2" required placeholder="es. Scrivere alla docente di sostegno per l'allievo di 2C" style="min-height:56px">${esc(text)}</textarea></label>
+    <div class="chips" id="qa-area">${AREA_KEYS.map(k => `<span class="chip" data-act="qaArea" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
+    <input type="hidden" name="area" value="altro">
+    <div class="chips" id="qa-date" style="margin-top:10px">${quick.map(([d, n]) => `<span class="chip" data-act="qaDate" data-d="${d}">${n}</span>`).join('')}<input type="date" name="date" style="width:auto;padding:3px 8px"></div>
+    <p class="small muted">L'ambito si sceglie da solo dalle parole che scrivi (classe, Nikolas, CAS, U16…): toccalo per cambiarlo. Invio per salvare.</p>
+    <div class="row"><button type="button" class="btn sm ghost" data-act="qaMore">Più dettagli…</button><span class="grow"></span><button type="button" class="btn" data-act="close">Annulla</button><button class="btn pri">Salva</button></div></form>`, fd => {
+    put('deadlines', {title:fd.title.trim().replace(/\s+/g, ' '), area:fd.area, date:fd.date, note:'', done:false, check:[]}); toast('Aggiunto ai «Da fare»');
+  });
+  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = false;
+  const paint = () => { const a = f.area.value; $$('#qa-area .chip').forEach(c => c.classList.toggle('off', c.dataset.a !== a)); $$('#qa-date .chip').forEach(c => c.classList.toggle('off', c.dataset.d !== f.date.value)); };
+  const auto = () => { if(!manual){ f.area.value = guessArea(ta.value); paint(); } };
+  ta.addEventListener('input', auto); f.date.addEventListener('change', paint);
+  ta.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); f.requestSubmit(); } });
+  ACT.qaArea = d => { manual = true; f.area.value = d.a; paint(); };
+  ACT.qaDate = d => { f.date.value = d.d; paint(); };
+  ACT.qaMore = () => { const fd = Object.fromEntries(new FormData(f)); editDeadline(null, {title:fd.title, area:fd.area, date:fd.date}); };
+  auto(); paint(); ta.focus();
+}
+ACT.quick = () => quickAdd();
+document.addEventListener('keydown', e => {
+  if(e.key !== 'n' || e.ctrlKey || e.metaKey || e.altKey || !AUTH.uid || !$('#modal').classList.contains('hidden')) return;
+  if(/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+  e.preventDefault(); quickAdd();
+});
+/* scorciatoia dalla home (#nuovo) e «Condividi» da altre app (?title=&text=&url=) */
+function bootCapture(){
+  const q = new URLSearchParams(location.search);
+  const shared = [q.get('title'), q.get('text'), q.get('url')].filter(Boolean).join(' ').trim();
+  const isNew = location.hash === '#nuovo';
+  if(!shared && !isNew) return;
+  history.replaceState(null, '', location.pathname + '#scadenze');
+  render(); quickAdd(shared);
+}
+
 /* ================= impostazioni ================= */
 function vSettings(){
   const n = COLLS.reduce((a, c) => a + all(c).length, 0);
@@ -929,9 +1028,10 @@ function loginView(){
   }
 }
 function boot(){
-  if(!AUTH.uid || !CFG.apiKey){ $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); loginView(); return; }
+  if(!AUTH.uid || !CFG.apiKey){ const f = $('#fab'); if(f) f.remove(); $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); loginView(); return; }
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-  render();
+  if(!$('#fab')){ const b = document.createElement('button'); b.id = 'fab'; b.title = 'Nuovo da fare (tasto N)'; b.textContent = '+'; b.dataset.act = 'quick'; document.body.appendChild(b); }
+  render(); bootCapture();
 }
 boot();
 if(AUTH.uid && CFG.apiKey){ flush().then(() => pull()).then(ok => { if(ok){ if(!D.meta.seed) seed(); render(); } }); }
