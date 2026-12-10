@@ -236,7 +236,7 @@ function occurs(e, d){
 function itemsOn(d){
   const out = [];
   all('events').forEach(e => { if(occurs(e, d)) out.push({k:'ev', area:e.area, start:e.start, end:e.end, title:e.title, who:e.who, mo:e.mo, ref:e, d}); });
-  all('deadlines').forEach(x => { if(x.date === d) out.push({k:'dl', area:x.area, title:x.title, done:x.done, ref:x}); });
+  all('deadlines').forEach(x => { if(x.date === d) out.push({k:'dl', area:x.area, start:x.time || '', title:x.title, done:x.done, ref:x}); });
   all('tests').forEach(t => { if(t.date === d){ const c = D.classes[t.classId]; out.push({k:'test', area:'scuola', title:`Verifica ${t.n} · ${c ? c.name : ''}${t.title ? ' · ' + t.title : ''}`, ref:t}); } });
   all('raduni').forEach(r => { if(r.from && d >= r.from && d <= (r.to || r.from)) out.push({k:'rad', area:'u16', title:'Raduno' + (r.title ? ': ' + r.title : ''), ref:r}); });
   all('visits').forEach(v => { if(v.date === d) out.push({k:'vis', area:'dfa', start:v.time, title:`Visita ${v.type} Nikolas`, ref:v}); });
@@ -345,18 +345,43 @@ function editDeadline(x, preset){
     <label class="fld"><span>Cosa</span><input name="title" value="${esc(x.title)}" required></label>
     <div class="two"><label class="fld"><span>Ambito</span>${areaSel(x.area)}</label>
       <label class="fld"><span>Entro il (vuoto = senza data)</span><input type="date" name="date" value="${esc(x.date)}"></label></div>
+    <div class="two"><label class="fld"><span>Classe (facoltativa)</span><select name="classId" id="dl-cls"><option value="">—</option>${clsList().map(c => `<option value="${c.id}" ${c.id === x.classId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="fld"><span>Allievo/a (facoltativo)</span><select name="studentId" id="dl-stu">${stuOpts(x.classId, x.studentId)}</select></label></div>
+    <label class="fld"><span>Ora (facoltativa, per un appuntamento)</span><input type="time" name="time" value="${esc(x.time)}" style="width:auto"></label>
     <label class="fld"><span>Note</span><textarea name="note">${esc(x.note)}</textarea></label>
     <label class="fld"><span>Link (facoltativo)</span><input name="url" type="url" value="${esc(x.url)}" placeholder="https://…"></label>
     <label class="fld"><span>Sotto-passi (uno per riga; metti [x] davanti a quelli fatti)</span><textarea name="check" rows="5">${esc((x.check || []).map(c => (c.ok ? '[x] ' : '') + c.t).join('\n'))}</textarea></label>
     <label class="row small fld"><input type="checkbox" name="done" ${x.done ? 'checked' : ''}> Fatto</label>
     ${btns(isNew ? '' : 'delDeadline', x.id)}</form>`, fd => {
     const check = fd.check.split('\n').map(s => s.trim()).filter(Boolean).map(s => /^\[x\]/i.test(s) ? {t:s.replace(/^\[x\]\s*/i, ''), ok:true} : {t:s, ok:false});
-    Object.assign(x, {title:fd.title.trim(), area:fd.area, date:fd.date, note:fd.note, url:fd.url, check, done:!!fd.done});
+    if(!!fd.done && !x.done) x.doneAt = today();
+    Object.assign(x, {title:fd.title.trim(), area:fd.classId ? 'scuola' : fd.area, date:fd.date, time:fd.time || '', classId:fd.classId || '', studentId:fd.studentId || '', note:fd.note, url:fd.url, check, done:!!fd.done});
     put('deadlines', x); toast('Salvato');
   });
+  const cs = $('#dl-cls'); if(cs) cs.onchange = () => { $('#dl-stu').innerHTML = stuOpts(cs.value, ''); };
+}
+const stuOpts = (cid, sid) => `<option value="">—</option>${cid ? stuOf(cid).map(s => `<option value="${s.id}" ${s.id === sid ? 'selected' : ''}>${esc(stuName(s))}</option>`).join('') : ''}`;
+/* etichetta «3F · Cognome Nome» di un promemoria collegato */
+function dlLink(x){
+  const c = x.classId && D.classes[x.classId], s = x.studentId && D.students[x.studentId];
+  if(!c && !s) return '';
+  return ` <a href="#" class="tag" style="--c:var(--scuola);text-decoration:none" data-act="${s ? 'stu' : 'goCls'}" data-id="${s ? s.id : c.id}">${esc([c && c.name, s && stuName(s)].filter(Boolean).join(' · '))}</a>`;
+}
+ACT.goCls = d => go('scuola/' + d.id);
+/* riconosce classe e allievo nel testo: «parlare con <Nome> 3F» → 3F · <Cognome Nome> */
+function linkGuess(t){
+  const n = ' ' + nrm(t).replace(/[^a-z0-9 ]/g, ' ') + ' ';
+  const has = w => w && n.includes(' ' + nrm(w).replace(/[^a-z0-9 ]/g, ' ') + ' ');
+  const m = String(t).match(/\b([1-4][a-zA-Z])\b/); const c = m ? clsByName(m[1]) : null;
+  let S = [];
+  if(c){ const L = stuOf(c.id); S = L.filter(s => has(s.last)); if(S.length !== 1){ const F = L.filter(s => has(s.first.split(' ')[0]) && (!S.length || S.includes(s))); if(F.length) S = F; } }
+  else S = all('students').filter(s => has(s.last) && has(s.first.split(' ')[0]));
+  const st = S.length === 1 ? S[0] : null;
+  return {classId:c ? c.id : st ? st.classId : '', studentId:st ? st.id : ''};
 }
 ACT.delDeadline = d => { if(confirm('Eliminare questa scadenza?')){ del('deadlines', d.id); closeModal(); } };
-ACT.dlDone = (d, t) => { const x = D.deadlines[d.id]; x.done = t.checked; put('deadlines', x); render(); };
+ACT.dlDone = (d, t) => { const x = D.deadlines[d.id]; x.done = t.checked; x.doneAt = t.checked ? today() : ''; put('deadlines', x); render();
+  const sb = $('#mbox [data-act="editStuB"]'); if(sb && !$('#modal').classList.contains('hidden')) ACT.stu({id:sb.dataset.id}); };
 ACT.dlCheck = (d, t) => { const x = D.deadlines[d.id]; x.check[+d.i].ok = t.checked; if(x.check.every(c => c.ok) && !x.done && confirm('Tutti i sotto-passi sono fatti: segno la scadenza come fatta?')) x.done = true; put('deadlines', x); render(); };
 ACT.newDl = d => editDeadline(null, {area:d.area || 'altro'});
 ACT.editDl = d => editDeadline(D.deadlines[d.id]);
@@ -368,7 +393,7 @@ function dlItem(x){
     <input type="checkbox" data-chg="dlDone" data-id="${x.id}" ${x.done ? 'checked' : ''} title="Fatto">
     <div class="body"><div class="row"><span class="ttl grow" data-act="editDl" data-id="${x.id}" style="cursor:pointer">${esc(x.title)}</span>
       ${x.date ? `<span class="when">${fmtD(x.date)} · ${x.done ? '' : relDays(x.date)}</span>` : '<span class="when muted">senza data</span>'}</div>
-      <div class="row small">${tagA(x.area)}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">apri link ↗</a>` : ''}${n ? ` <span class="muted">${nOk}/${n} passi</span>` : ''}</div>
+      <div class="row small">${tagA(x.area)}${dlLink(x)}${x.time ? ` <span class="muted">ore ${esc(x.time)}</span>` : ''}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">apri link ↗</a>` : ''}${n ? ` <span class="muted">${nOk}/${n} passi</span>` : ''}</div>
       ${x.note ? `<div class="small muted" style="margin-top:3px;white-space:pre-wrap">${esc(x.note)}</div>` : ''}
       ${n && !x.done ? `<ul class="check">${x.check.map((c, i) => `<li class="${c.ok ? 'ok' : ''}"><input type="checkbox" data-chg="dlCheck" data-id="${x.id}" data-i="${i}" ${c.ok ? 'checked' : ''}><span>${esc(c.t)}</span></li>`).join('')}</ul><div class="bar" style="--c:${areaVar(x.area)}"><i style="width:${Math.round(nOk / n * 100)}%"></i></div>` : ''}
     </div></div>`;
@@ -510,9 +535,19 @@ function vClass(c){
   return `<div class="row"><a href="#scuola" class="btn sm">‹ Classi</a><h1 class="grow" style="color:var(--scuola)">Classe ${esc(c.name)}${c.mine ? ` <span class="tag" style="--c:var(--scuola)">la tua classe</span>` : c.dc ? ` <span class="muted small" style="font-weight:400">· docente di classe ${esc(c.dc)}</span>` : ''}</h1>
       <button class="btn sm ghost" data-act="clsInfo" data-id="${c.id}" title="Docente di classe">✎ DC</button>
       <select style="width:auto" data-chg="jumpCls">${clsList().map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+    ${remBlock(c.id)}
     <div class="tabs">${CTABS.map(([k, n]) => `<a href="#" data-act="ctab" data-t="${k}" class="${k === tab ? 'on' : ''}">${n}</a>`).join('')}</div>${body}`;
 }
 ACT.jumpCls = (d, t) => go('scuola/' + t.value);
+/* promemoria della classe (vanno anche nei «Da fare») */
+function remBlock(cid, sid){
+  const R = all('deadlines').filter(x => sid ? x.studentId === sid : x.classId === cid).sort(byDate);
+  const open = R.filter(x => !x.done), done = R.filter(x => x.done).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
+  return `<div class="row" style="margin-top:8px"><h3 class="grow" style="margin:0">Promemoria${open.length ? ` <span class="muted small">(${open.length})</span>` : ''}</h3><button class="btn sm pri" data-act="newRem" data-c="${cid}" data-s="${sid || ''}">+ Promemoria</button></div>
+    ${open.length ? `<div class="list" style="margin-top:6px">${open.map(dlItem).join('')}</div>` : `<p class="muted small" style="margin:4px 0">Niente in sospeso${sid ? ' per questo allievo' : ' per questa classe'}. I promemoria finiscono anche nei «Da fare».</p>`}
+    ${done.length ? `<details><summary class="muted small">Fatti (${done.length})</summary><div class="list" style="margin-top:6px">${done.map(dlItem).join('')}</div></details>` : ''}`;
+}
+ACT.newRem = d => quickAdd('', {classId:d.c, studentId:d.s || ''});
 ACT.clsInfo = d => { const c = D.classes[d.id]; modal(`<form><h2 style="margin-top:0">Classe ${esc(c.name)}</h2>
   <label class="fld"><span>Docente di classe</span><input name="dc" value="${esc(c.dc)}"></label>
   <label class="row small fld"><input type="checkbox" name="mine" ${c.mine ? 'checked' : ''}> Sono io il docente di classe</label>${btns()}</form>`, fd => {
@@ -570,6 +605,7 @@ ACT.stu = d => {
   const J = all('judg').filter(j => j.studentId === s.id);
   $('#mbox').innerHTML = `<div class="row"><h2 class="grow" style="margin:0">${esc(stuName(s))}</h2><button class="btn sm" data-act="editStuB" data-id="${s.id}">✎ Modifica</button><button class="btn sm" data-act="close">✕</button></div>
     ${stuContacts(s)}
+    ${remBlock(s.classId, s.id)}
     ${s.info ? `<h3>Info</h3><p class="small" style="white-space:pre-wrap">${esc(s.info)}</p>` : ''}
     <h3>Voti</h3><div class="row" style="flex-wrap:wrap">${T.map(t => `<span class="chip" title="${esc(t.title)}">${esc(testLbl(t))}: <b>${esc(fmtG((t.grades || {})[s.id]) || '–')}</b></span>`).join('')}<span class="chip">Media: <b>${avg(T.map(t => (t.grades || {})[s.id]))}</b></span></div>
     ${T.filter(t => (t.com || {})[s.id]).map(t => `<div class="small"><b>${esc(testLbl(t))}:</b> ${esc(t.com[s.id])}</div>`).join('')}
@@ -1234,27 +1270,30 @@ const GUESS = [
   ['famiglia', /\b(valentina|gloria|giulia|bimbe|famiglia|casa|nonn[aio]|zi[aoe]|cpl|compleanno|dentista|igienista|pediatra|medico|dottore|ortodontista)\b/i],
 ];
 function guessArea(t){ for(const [a, re] of GUESS) if(re.test(t)) return a; return 'altro'; }
-function quickAdd(text){
-  text = text || '';
+function quickAdd(text, link){
+  text = text || ''; const fixed = !!link; link = link || {classId:'', studentId:''};
   const t = today(), wdN = n => { const d = parseD(t); const w = (d.getDay() + 6) % 7; return addD(t, (n - w + 7) % 7 || 7); };
   const quick = [['', 'Senza data'], [t, 'Oggi'], [addD(t, 1), 'Domani'], [wdN(4), 'Venerdì'], [wdN(0), 'Lunedì'], [addD(t, 7), 'Tra 1 settimana']];
   modal(`<form><h2 style="margin-top:0">Da fare</h2>
     <label class="fld"><textarea name="title" rows="2" required placeholder="es. Scrivere alla docente di sostegno per l'allievo di 2C" style="min-height:56px">${esc(text)}</textarea></label>
     <div class="chips" id="qa-area">${AREA_KEYS.map(k => `<span class="chip" data-act="qaArea" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
-    <input type="hidden" name="area" value="altro">
+    <input type="hidden" name="area" value="${link.classId ? 'scuola' : 'altro'}"><div class="small" id="qa-link" style="margin-top:8px"></div>
     <div class="chips" id="qa-date" style="margin-top:10px">${quick.map(([d, n]) => `<span class="chip" data-act="qaDate" data-d="${d}">${n}</span>`).join('')}<input type="date" name="date" style="width:auto;padding:3px 8px"></div>
     <p class="small muted">L'ambito si sceglie da solo dalle parole che scrivi (classe, Nikolas, CAS, U16…): toccalo per cambiarlo. Invio per salvare.</p>
     <div class="row"><button type="button" class="btn sm ghost" data-act="qaMore">Più dettagli…</button><span class="grow"></span><button type="button" class="btn" data-act="close">Annulla</button><button class="btn pri">Salva</button></div></form>`, fd => {
-    put('deadlines', {title:fd.title.trim().replace(/\s+/g, ' '), area:fd.area, date:fd.date, note:'', done:false, check:[]}); toast('Aggiunto ai «Da fare»');
+    put('deadlines', {title:fd.title.trim().replace(/\s+/g, ' '), area:link.classId ? 'scuola' : fd.area, date:fd.date, classId:link.classId, studentId:link.studentId, note:'', done:false, check:[]}); toast('Aggiunto ai «Da fare»');
   });
   const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = false;
   const paint = () => { const a = f.area.value; $$('#qa-area .chip').forEach(c => c.classList.toggle('off', c.dataset.a !== a)); $$('#qa-date .chip').forEach(c => c.classList.toggle('off', c.dataset.d !== f.date.value)); };
-  const auto = () => { if(!manual){ f.area.value = guessArea(ta.value); paint(); } };
+  const showLink = () => { const c = D.classes[link.classId], s = D.students[link.studentId]; $('#qa-link').innerHTML = c || s ? `Collegato a: <b>${esc([c && c.name, s && stuName(s)].filter(Boolean).join(' · '))}</b> <a href="#" data-act="qaUnlink">togli</a>` : ''; };
+  const auto = () => { if(!fixed && ta.value.trim()){ link = linkGuess(ta.value); showLink(); } if(link.classId){ f.area.value = 'scuola'; paint(); return; } if(!manual){ f.area.value = guessArea(ta.value); paint(); } };
+  ACT.qaUnlink = () => { link = {classId:'', studentId:''}; showLink(); };
+  showLink();
   ta.addEventListener('input', auto); f.date.addEventListener('change', paint);
   ta.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); f.requestSubmit(); } });
   ACT.qaArea = d => { manual = true; f.area.value = d.a; paint(); };
   ACT.qaDate = d => { f.date.value = d.d; paint(); };
-  ACT.qaMore = () => { const fd = Object.fromEntries(new FormData(f)); editDeadline(null, {title:fd.title, area:fd.area, date:fd.date}); };
+  ACT.qaMore = () => { const fd = Object.fromEntries(new FormData(f)); editDeadline(null, {title:fd.title, area:fd.area, date:fd.date, classId:link.classId, studentId:link.studentId}); };
   auto(); paint(); ta.focus();
 }
 ACT.quick = () => quickAdd();
