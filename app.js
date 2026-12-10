@@ -220,6 +220,7 @@ function itemsOn(d){
   all('tests').forEach(t => { if(t.date === d){ const c = D.classes[t.classId]; out.push({k:'test', area:'scuola', title:`Verifica ${t.n} · ${c ? c.name : ''}${t.title ? ' · ' + t.title : ''}`, ref:t}); } });
   all('raduni').forEach(r => { if(r.from && d >= r.from && d <= (r.to || r.from)) out.push({k:'rad', area:'u16', title:'Raduno' + (r.title ? ': ' + r.title : ''), ref:r}); });
   all('visits').forEach(v => { if(v.date === d) out.push({k:'vis', area:'dfa', start:v.time, title:`Visita ${v.type} Nikolas`, ref:v}); });
+  gcalOn(d).forEach(g => out.push(g));
   out.sort((a, b) => (a.start ? 1 : 0) - (b.start ? 1 : 0) || (a.start || '').localeCompare(b.start || ''));
   /* sovrapposizioni: solo impegni tuoi (in famiglia solo se accompagni tu) */
   const mine = out.filter(x => x.start && x.end && (x.area !== 'famiglia' || x.mo));
@@ -232,6 +233,7 @@ function openItem(x){
   else if(x.k === 'test'){ UI.cls = x.ref.classId; UI.ctab = 'verifiche'; saveUI(); go('scuola/' + x.ref.classId); }
   else if(x.k === 'rad') editRaduno(x.ref);
   else if(x.k === 'vis') editVisit(x.ref);
+  else if(x.k === 'g') gcalShow(x);
 }
 
 /* ================= navigazione ================= */
@@ -389,6 +391,7 @@ const withUp = (items, empty) => { UPCACHE = items; return upList(items, empty);
 /* ================= vista: settimana ================= */
 function vWeek(){
   const mon = addD(mondayOf(today()), UI.week * 7), sun = addD(mon, 6);
+  gcalEnsure(mon, addD(mon, 7));
   const hide = new Set(UI.hide || []);
   const days = [...Array(7)].map((_, i) => addD(mon, i));
   const t = today();
@@ -398,13 +401,13 @@ function vWeek(){
   const html = days.map(d => {
     const its = itemsOn(d).filter(x => !hide.has(x.area));
     return `<div class="day ${d === t ? 'today' : ''} ${its.length ? '' : 'empty'}"><div class="dh"><span><b>${WD[wdIdx(d)]}</b> ${fmtShort(d)}</span><button class="add" data-act="newEv" data-date="${d}" title="Aggiungi impegno">＋</button></div>
-      ${its.map(x => { flat.push(x); return `<div class="it ${x.k === 'dl' ? 'dl' : ''} ${x.done ? 'done' : ''} ${x.clash ? 'clash' : ''}" style="--c:${areaVar(x.area)}" data-act="openW" data-i="${flat.length - 1}" title="${x.clash ? 'Si sovrappone a un altro impegno' : ''}">${x.start ? `<div class="t">${x.start}${x.end ? '–' + x.end : ''}${x.clash ? ' ⚠' : ''}</div>` : ''}${x.k === 'dl' ? '⚑ ' : ''}${esc(x.title)}${x.mo ? ' <span title="ci sei tu">🚗</span>' : ''}</div>`; }).join('')}</div>`;
+      ${its.map(x => { flat.push(x); return `<div class="it ${x.k === 'dl' ? 'dl' : ''} ${x.done ? 'done' : ''} ${x.clash ? 'clash' : ''}" style="--c:${areaVar(x.area)}" data-act="openW" data-i="${flat.length - 1}" title="${x.clash ? 'Si sovrappone a un altro impegno' : ''}">${x.start ? `<div class="t">${x.start}${x.end ? '–' + x.end : ''}${x.clash ? ' ⚠' : ''}</div>` : ''}${x.k === 'dl' ? '⚑ ' : ''}${esc(x.title)}${x.mo ? ' <span title="ci sei tu">🚗</span>' : ''}${x.k === 'g' ? ' <span class="muted" title="da Google Calendar">ᴳ</span>' : ''}</div>`; }).join('')}</div>`;
   }).join('');
   WCACHE = flat;
   const m1 = parseD(mon), m2 = parseD(sun);
   return `<div class="weekbar"><h1 class="grow">Settimana ${m1.getDate()} ${MESI[m1.getMonth()]} – ${m2.getDate()} ${MESI[m2.getMonth()]} ${m2.getFullYear()}</h1>
       <button class="btn" data-act="wk" data-d="-1">‹</button><button class="btn" data-act="wk" data-d="0">Oggi</button><button class="btn" data-act="wk" data-d="1">›</button>
-      <button class="btn pri" data-act="newEv">+ Impegno</button></div>
+      ${gcalBtn()}<button class="btn pri" data-act="newEv">+ Impegno</button></div>
     <div class="chips" style="margin-bottom:10px">${AREA_KEYS.map(k => `<span class="chip ${hide.has(k) ? 'off' : ''}" data-act="hideA" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
     ${overdue.length ? `<div class="card" style="border-color:var(--bad);margin-bottom:10px"><b class="late">In ritardo:</b> ${overdue.map(x => `<a href="#" data-act="editDl" data-id="${x.id}">${esc(x.title)}</a>`).join(' · ')}</div>` : ''}
     <div class="week">${html}</div>
@@ -442,7 +445,7 @@ function vFamily(){
   };
   return areaHead('famiglia', 'Attività fisse e variabili di Valentina, Gloria e Giulia. 🚗 = ci devi essere tu (e conta nei conflitti di orario).')
     + `<div class="grid">${PEOPLE.map(card).join('')}</div>
-    <h2>Prossimi 14 giorni</h2>${withUp(upcoming('famiglia', 14))}
+    <div class="row"><h2 class="grow">Prossimi 14 giorni</h2>${gcalBtn()}</div>${(gcalEnsure(today(), addD(today(), 14)), withUp(upcoming('famiglia', 14)))}
     ${dlBlock('famiglia', {title:'Da ricordare'})}`;
 }
 ACT.editEv = d => editEvent(D.events[d.id]);
@@ -734,6 +737,103 @@ ACT.newLog = () => editLog();
 ACT.editLog = d => editLog(D.dfalog[d.id]);
 ACT.delLog = d => { if(confirm('Eliminare l\'incontro?')){ del('dfalog', d.id); closeModal(); } };
 
+/* ================= Google Calendar (sola lettura) =================
+   Accesso con Google Identity Services direttamente dal browser: il token resta in memoria su questo dispositivo
+   (non va nel database) e dura un'ora; poi basta un clic su «Google» per rinnovarlo.
+   Nel database si salvano solo l'ID client OAuth e quali calendari mostrare (meta/gcal). */
+const GC = {tok:null, exp:0, cache:{}, loading:{}, cals:null, err:''};
+try{ const t = JSON.parse(sessionStorage.getItem('org.gtok')); if(t && t.exp > Date.now()){ GC.tok = t.tok; GC.exp = t.exp; } }catch(e){}
+const gcfg = () => D.meta.gcal || {id:'gcal', clientId:'', cals:[]};
+const gcalLive = () => GC.tok && Date.now() < GC.exp - 30000;
+function gsiLoad(){
+  if(window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+  return gsiLoad.p || (gsiLoad.p = new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.onload = ok; sc.onerror = () => { gsiLoad.p = null; ko(new Error('Google non raggiungibile')); }; document.head.appendChild(sc); }));
+}
+async function gcalConnect(){
+  const c = gcfg();
+  if(!c.clientId){ go('impostazioni'); toast('Prima inserisci l\'ID client Google'); return; }
+  try{ await gsiLoad(); }catch(e){ toast(e.message); return; }
+  const tc = google.accounts.oauth2.initTokenClient({client_id:c.clientId, scope:'https://www.googleapis.com/auth/calendar.readonly', prompt:'',
+    callback: async r => {
+      if(r.error){ GC.err = r.error; toast('Google: ' + r.error); return; }
+      GC.tok = r.access_token; GC.exp = Date.now() + (+r.expires_in || 3600) * 1000; GC.err = ''; GC.cache = {};
+      try{ sessionStorage.setItem('org.gtok', JSON.stringify({tok:GC.tok, exp:GC.exp})); }catch(e){}
+      if(!c.cals || !c.cals.length){ await gcalList(); const fam = (GC.cals || []).find(x => /famiglia/i.test(x.name)); if(fam){ c.cals = [{id:fam.id, name:fam.name, area:'famiglia'}]; put('meta', c); toast('Collegato il calendario «' + fam.name + '»'); } else { go('impostazioni'); toast('Scegli quali calendari mostrare'); } }
+      render();
+    },
+    error_callback: e => toast('Accesso Google annullato'),
+  });
+  tc.requestAccessToken();
+}
+async function gget(url){
+  const r = await fetch('https://www.googleapis.com/calendar/v3/' + url, {headers:{Authorization:'Bearer ' + GC.tok}});
+  if(r.status === 401){ GC.tok = null; throw new Error('scaduto'); }
+  if(!r.ok) throw new Error('Google ' + r.status);
+  return r.json();
+}
+async function gcalList(){ try{ const j = await gget('users/me/calendarList?minAccessRole=reader&maxResults=250'); GC.cals = (j.items || []).map(x => ({id:x.id, name:x.summaryOverride || x.summary, primary:!!x.primary})); }catch(e){ GC.cals = []; toast(e.message); } }
+/* scarica gli eventi di [from, to) per i calendari scelti; poi ridisegna */
+function gcalEnsure(from, to){
+  const c = gcfg(); if(!gcalLive() || !c.cals || !c.cals.length) return;
+  const key = from + '|' + to;
+  if(GC.cache[key] || GC.loading[key]) return;
+  GC.loading[key] = true;
+  const tMin = parseD(from).toISOString(), tMax = parseD(to).toISOString();
+  Promise.all(c.cals.map(cal => gget(`calendars/${encodeURIComponent(cal.id)}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(tMin)}&timeMax=${encodeURIComponent(tMax)}`)
+    .then(j => (j.items || []).filter(e => e.status !== 'cancelled').map(e => gcalMap(e, cal)))))
+    .then(r => { GC.cache[key] = r.flat(); delete GC.loading[key]; render(); })
+    .catch(e => { delete GC.loading[key]; GC.cache[key] = []; if(e.message !== 'scaduto') toast(e.message); render(); });
+}
+const hm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
+function gcalMap(e, cal){
+  const o = {k:'g', area:cal.area || 'famiglia', title:e.summary || '(senza titolo)', url:e.htmlLink, where:e.location || '', desc:e.description || '', cal:cal.name, gid:e.id};
+  if(e.start && e.start.dateTime){ const a = new Date(e.start.dateTime), b = new Date(e.end.dateTime); o.from = ymd(a); o.to = ymd(b); o.start = hm(a); o.end = o.to === o.from ? hm(b) : ''; }
+  else { o.from = e.start.date; o.to = addD(e.end.date, -1); }
+  return o;
+}
+function gcalOn(d){
+  const seen = new Set(), out = [];
+  Object.values(GC.cache).forEach(list => list.forEach(g => {
+    if(d < g.from || d > g.to || seen.has(g.gid + g.cal)) return; seen.add(g.gid + g.cal);
+    out.push(Object.assign({}, g, {start:d === g.from ? g.start : '', end:d === g.from ? g.end : '', d}));
+  }));
+  return out;
+}
+function gcalBtn(){
+  const c = gcfg();
+  if(!c.clientId) return '';
+  if(gcalLive()) return `<span class="chip" title="Google Calendar collegato fino alle ${hm(new Date(GC.exp))}" data-act="gcalRefresh">● Google</span>`;
+  return `<button class="btn" data-act="gcalConnect" title="Mostra gli eventi di Google Calendar">↻ Google Calendar</button>`;
+}
+ACT.gcalConnect = () => gcalConnect();
+ACT.gcalRefresh = () => { GC.cache = {}; render(); };
+function gcalShow(x){
+  modal(`<div><div class="row"><h2 class="grow" style="margin:0">${esc(x.title)}</h2><button class="btn sm" data-act="close">✕</button></div>
+    <p class="small muted">Google Calendar · ${esc(x.cal)}</p>
+    <p>${fmtD(x.from)}${x.to !== x.from ? ' → ' + fmtD(x.to) : ''}${x.start ? ' · ' + x.start + (x.end ? '–' + x.end : '') : ''}</p>
+    ${x.where ? `<p class="small">📍 ${esc(x.where)}</p>` : ''}${x.desc ? `<p class="small" style="white-space:pre-wrap">${esc(x.desc.replace(/<[^>]+>/g, ' '))}</p>` : ''}
+    <p class="small muted">Per modificarlo aprilo in Google Calendar.</p>
+    <div class="row"><span class="grow"></span>${x.url && /^https:\/\/(www\.)?google\.com\//.test(x.url) ? `<a class="btn pri" href="${esc(x.url)}" target="_blank" rel="noopener">Apri in Google Calendar ↗</a>` : ''}</div></div>`);
+}
+function gcalSettings(){
+  const c = gcfg(), sel = new Map((c.cals || []).map(x => [x.id, x]));
+  return `<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Google Calendar</h3>
+    <p class="small">Mostra nella Settimana gli eventi dei tuoi calendari Google (es. «Famiglia»), in sola lettura. Gli eventi non vengono copiati nel database: si leggono da Google quando apri l'app.</p>
+    <label class="fld"><span>ID client OAuth (finisce con .apps.googleusercontent.com)</span><input data-chg="gcalId" value="${esc(c.clientId)}" placeholder="123…apps.googleusercontent.com"></label>
+    ${c.clientId ? `<div class="row"><button class="btn" data-act="gcalConnect">${gcalLive() ? 'Ricollega' : 'Collega Google Calendar'}</button>${gcalLive() ? `<button class="btn" data-act="gcalLoadCals">Scegli calendari</button>` : ''}</div>` : ''}
+    ${gcalLive() && GC.cals ? `<div class="list" style="margin-top:10px">${GC.cals.map(k => { const s = sel.get(k.id); return `<div class="li"><input type="checkbox" data-chg="gcalPick" data-id="${esc(k.id)}" data-n="${esc(k.name)}" ${s ? 'checked' : ''}><div class="body">${esc(k.name)}</div>
+      <select style="width:auto" data-chg="gcalArea" data-id="${esc(k.id)}" ${s ? '' : 'disabled'}>${AREA_KEYS.map(a => `<option value="${a}" ${(s ? s.area : 'famiglia') === a ? 'selected' : ''}>${esc(AREAS[a].n)}</option>`).join('')}</select></div>`; }).join('')}</div>`
+      : (c.cals || []).length ? `<p class="small">Calendari mostrati: ${c.cals.map(x => `<b>${esc(x.name)}</b> (${esc(AREAS[x.area] ? AREAS[x.area].n : x.area)})`).join(', ')}</p>` : ''}
+    <details class="small" style="margin-top:8px"><summary>Come ottenere l'ID client (una volta sola)</summary><ol>
+      <li>Apri <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com?project=organizer-mo" target="_blank" rel="noopener">Google Calendar API</a> nel progetto <b>organizer-mo</b> e premi <i>Abilita</i>.</li>
+      <li><a href="https://console.cloud.google.com/auth/overview?project=organizer-mo" target="_blank" rel="noopener">Schermata di consenso OAuth</a>: tipo <i>Esterno</i>, nome «Organizer MO», la tua email; in <i>Pubblico / Utenti di test</i> aggiungi il tuo indirizzo Gmail.</li>
+      <li><a href="https://console.cloud.google.com/auth/clients?project=organizer-mo" target="_blank" rel="noopener">Client</a> → <i>Crea client</i> → <i>Applicazione web</i>; in <i>Origini JavaScript autorizzate</i> metti <code>https://mo-foot.github.io</code>. Copia l'ID client qui sopra.</li></ol></details></div>`;
+}
+ACT.gcalId = (d, el) => { const c = gcfg(); c.clientId = el.value.trim(); put('meta', c); render(); };
+ACT.gcalLoadCals = async () => { await gcalList(); render(); };
+ACT.gcalPick = (d, el) => { const c = gcfg(); c.cals = (c.cals || []).filter(x => x.id !== d.id); if(el.checked) c.cals.push({id:d.id, name:d.n, area:'famiglia'}); put('meta', c); GC.cache = {}; render(); };
+ACT.gcalArea = (d, el) => { const c = gcfg(); const x = (c.cals || []).find(x => x.id === d.id); if(x){ x.area = el.value; put('meta', c); GC.cache = {}; render(); } };
+
 /* ================= impostazioni ================= */
 function vSettings(){
   const n = COLLS.reduce((a, c) => a + all(c).length, 0);
@@ -742,6 +842,7 @@ function vSettings(){
       <p class="small muted">Database: ${esc(dbURL())}<br>${n} elementi salvati.</p>
       <div class="row"><button class="btn" data-act="sync">Sincronizza ora</button><button class="btn bad" data-act="logout">Esci da questo dispositivo</button></div>
       <p class="small muted">«Esci» cancella anche la copia dei dati su questo dispositivo (i dati restano nel cloud).</p></div>
+    ${gcalSettings()}
     <div class="card" style="margin-top:12px"><h3 style="margin-top:0">Backup</h3>
       <p class="small">Scarica una copia di tutti i dati in un file JSON. Contiene nomi di allievi: conservalo in un posto sicuro.</p>
       <div class="row"><button class="btn" data-act="export">Scarica backup</button><label class="btn">Ripristina da backup<input type="file" accept=".json" data-chg="import" class="hidden"></label></div></div>`;
