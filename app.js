@@ -808,11 +808,15 @@ const hm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
 const KW_AREAS = ['u15', 'u16', 'scout'];
 const KW_DEFAULT = {u15:'partenariato, u15, u-15', u16:'u16, u-16, nazionale, raduno, tyt', scout:'scout, scouting, osservazione, visionare'};
 const kwOf = a => String((gcfg().kw || {})[a] ?? KW_DEFAULT[a]).split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+const isCalcio = cal => /calcio/i.test(cal.name || '');
+/* automatico: prima le parole chiave del calcio, poi le partite («FC X - FC Y» → scout), poi le parole degli altri ambiti, infine la riserva */
 function gcalArea(cal, txt){
   if(cal.area !== 'auto') return cal.area || 'famiglia';
   const t = ' ' + String(txt).toLowerCase() + ' ';
   for(const a of KW_AREAS) if(kwOf(a).some(k => t.includes(k))) return a;
-  return gcfg().fallback || 'scout';
+  if(/\b(fc|ac|sc|us|fc[a-z]*)\b.*\s[-–]\s/i.test(t) || /\b(u-?1[78]|u-?21|super league|challenge league|promotion league)\b/i.test(t)) return 'scout';
+  const g = guessArea(t); if(g !== 'altro') return g;
+  return isCalcio(cal) ? (gcfg().fallback || 'scout') : (cal.fb || 'altro');
 }
 function gcalMap(e, cal){
   const o = {k:'g', area:gcalArea(cal, (e.summary || '') + ' ' + (e.description || '')), title:e.summary || '(senza titolo)', url:e.htmlLink, where:e.location || '', desc:e.description || '', cal:cal.name, gid:e.id};
@@ -851,12 +855,12 @@ function gcalSettings(){
     <label class="fld"><span>ID client OAuth (finisce con .apps.googleusercontent.com)</span><input data-chg="gcalId" value="${esc(c.clientId)}" placeholder="123…apps.googleusercontent.com"></label>
     ${c.clientId ? `<div class="row"><button class="btn" data-act="gcalConnect">${gcalLive() ? 'Ricollega' : 'Collega Google Calendar'}</button>${gcalLive() ? `<button class="btn" data-act="gcalLoadCals">Scegli calendari</button>` : ''}</div>` : ''}
     ${gcalLive() && GC.cals ? `<div class="list" style="margin-top:10px">${GC.cals.map(k => { const s = sel.get(k.id); return `<div class="li"><input type="checkbox" data-chg="gcalPick" data-id="${esc(k.id)}" data-n="${esc(k.name)}" ${s ? 'checked' : ''}><div class="body">${esc(k.name)}</div>
-      <select style="width:auto" data-chg="gcalArea" data-id="${esc(k.id)}" ${s ? '' : 'disabled'}><option value="auto" ${s && s.area === 'auto' ? 'selected' : ''}>⚽ Calcio: automatico</option>${AREA_KEYS.map(a => `<option value="${a}" ${(s ? s.area : 'famiglia') === a ? 'selected' : ''}>${esc(AREAS[a].n)}</option>`).join('')}</select></div>`; }).join('')}</div>`
+      <select style="width:auto" data-chg="gcalArea" data-id="${esc(k.id)}" ${s ? '' : 'disabled'}><option value="auto" ${s && s.area === 'auto' ? 'selected' : ''}>✨ Automatico (parole chiave)</option>${AREA_KEYS.map(a => `<option value="${a}" ${(s ? s.area : 'famiglia') === a ? 'selected' : ''}>${esc(AREAS[a].n)}</option>`).join('')}</select></div>`; }).join('')}</div>`
       : (c.cals || []).length ? `<p class="small">Calendari mostrati: ${c.cals.map(x => `<b>${esc(x.name)}</b> (${esc(x.area === 'auto' ? 'automatico' : AREAS[x.area] ? AREAS[x.area].n : x.area)})`).join(', ')}</p>` : ''}
-    ${(c.cals || []).some(x => x.area === 'auto') ? `<h3>Smistamento automatico (calendario Calcio)</h3>
+    ${(c.cals || []).some(x => x.area === 'auto') ? `<h3>Smistamento automatico</h3>
       <p class="small muted">Parole separate da virgola, cercate nel titolo e nella descrizione dell'evento. Vince il primo ambito che corrisponde, nell'ordine qui sotto.</p>
       ${KW_AREAS.map(a => `<label class="fld"><span>${esc(AREAS[a].n)}</span><input data-chg="gcalKw" data-a="${a}" value="${esc(kwOf(a).join(', '))}"></label>`).join('')}
-      <label class="fld"><span>Se nessuna parola corrisponde</span><select data-chg="gcalFb">${AREA_KEYS.map(a => `<option value="${a}" ${(c.fallback || 'scout') === a ? 'selected' : ''}>${esc(AREAS[a].n)}</option>`).join('')}</select></label>` : ''}
+      <label class="fld"><span>Calendario Calcio: se nessuna parola corrisponde (per gli altri calendari automatici: «Altro»)</span><select data-chg="gcalFb">${AREA_KEYS.map(a => `<option value="${a}" ${(c.fallback || 'scout') === a ? 'selected' : ''}>${esc(AREAS[a].n)}</option>`).join('')}</select></label>` : ''}
     <details class="small" style="margin-top:8px"><summary>Come ottenere l'ID client (una volta sola)</summary><ol>
       <li>Apri <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com?project=organizer-mo" target="_blank" rel="noopener">Google Calendar API</a> nel progetto <b>organizer-mo</b> e premi <i>Abilita</i>.</li>
       <li>Per la lista «Da fare» abilita anche la <a href="https://console.cloud.google.com/apis/library/tasks.googleapis.com?project=organizer-mo" target="_blank" rel="noopener">Google Tasks API</a>.</li>
@@ -867,7 +871,7 @@ ACT.gcalKw = (d, el) => { const c = gcfg(); c.kw = Object.assign({}, c.kw, {[d.a
 ACT.gcalFb = (d, el) => { const c = gcfg(); c.fallback = el.value; put('meta', c); GC.cache = {}; render(); };
 ACT.gcalId = (d, el) => { const c = gcfg(); c.clientId = el.value.trim(); put('meta', c); render(); };
 ACT.gcalLoadCals = async () => { await gcalList(); render(); };
-ACT.gcalPick = (d, el) => { const c = gcfg(); c.cals = (c.cals || []).filter(x => x.id !== d.id); if(el.checked) c.cals.push({id:d.id, name:d.n, area:'famiglia'}); put('meta', c); GC.cache = {}; render(); };
+ACT.gcalPick = (d, el) => { const c = gcfg(); c.cals = (c.cals || []).filter(x => x.id !== d.id); if(el.checked) c.cals.push({id:d.id, name:d.n, area:/famiglia/i.test(d.n) ? 'famiglia' : 'auto'}); put('meta', c); GC.cache = {}; render(); };
 ACT.gcalArea = (d, el) => { const c = gcfg(); const x = (c.cals || []).find(x => x.id === d.id); if(x){ x.area = el.value; put('meta', c); GC.cache = {}; render(); } };
 
 /* ================= Google Tasks =================
@@ -922,8 +926,9 @@ const GUESS = [
   ['u15', /\b(u-?15|partenariato)\b/i],
   ['u16', /\b(u-?16|nazionale|raduno|tyt|coachingeleven)\b/i],
   ['scout', /\b(scout\w*|osservazione|scout manager)\b/i],
+  ['scuola', /\b(sm|scuola media|scuola|collegio docenti|plenum)\b/i],
   ['scuola', new RegExp('\\b(' + CLASSES.join('|') + '|sostegno|docente di sostegno|verific\\w*|allievo|allieva|allievi|classe|consiglio di classe|giudiz\\w*|genitori|direzione|sede)\\b', 'i')],
-  ['famiglia', /\b(valentina|gloria|giulia|bimbe|famiglia|casa|nonni)\b/i],
+  ['famiglia', /\b(valentina|gloria|giulia|bimbe|famiglia|casa|nonn[aio]|zi[aoe]|cpl|compleanno|dentista|igienista|pediatra|medico|dottore|ortodontista)\b/i],
 ];
 function guessArea(t){ for(const [a, re] of GUESS) if(re.test(t)) return a; return 'altro'; }
 function quickAdd(text){
