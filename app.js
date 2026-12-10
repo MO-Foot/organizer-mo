@@ -467,7 +467,7 @@ function vSchool(cid){
     const next = ts.filter(x => x.date && x.date >= t).sort(byDate)[0];
     const nn = all('notes').filter(n => n.classId === c.id && n.date && diffD(n.date, t) <= 30).length;
     return `<a class="card" href="#scuola/${c.id}" style="text-decoration:none;color:inherit;border-top:4px solid var(--scuola)">
-      <div class="row"><h2 style="margin:0" class="grow">${esc(c.name)}</h2><span class="muted small">${st} allievi</span></div>${c.dc ? `<div class="small muted">DC ${esc(c.dc)}</div>` : ''}
+      <div class="row"><h2 style="margin:0" class="grow">${esc(c.name)}</h2><span class="muted small">${st} allievi</span></div>${c.mine ? '<div class="small"><b>⭐ La tua classe</b> (sei il docente di classe)</div>' : c.dc ? `<div class="small muted">DC ${esc(c.dc)}</div>` : ''}
       <div class="small" style="margin-top:6px">Verifiche: ${done}/${ts.length} svolte${next ? ` · prossima ${fmtD(next.date)}` : ''}</div>
       ${nn ? `<div class="small muted">${nn} segnalazioni negli ultimi 30 giorni</div>` : ''}
       <div class="bar" style="--c:var(--scuola)"><i style="width:${ts.length ? Math.round(done / ts.length * 100) : 0}%"></i></div></a>`;
@@ -488,11 +488,17 @@ const CTABS = [['allievi','Allievi'],['diario','Diario lezioni'],['registro','Re
 function vClass(c){
   const tab = CTABS.some(t => t[0] === UI.ctab) ? UI.ctab : 'allievi';
   const body = {allievi:cAllievi, diario:cDiario, registro:cRegistro, verifiche:cVerifiche, segnalazioni:cNote, giudizi:cGiudizi, programma:cProgramma}[tab](c);
-  return `<div class="row"><a href="#scuola" class="btn sm">‹ Classi</a><h1 class="grow" style="color:var(--scuola)">Classe ${esc(c.name)}${c.dc ? ` <span class="muted small" style="font-weight:400">· docente di classe ${esc(c.dc)}</span>` : ''}</h1>
+  return `<div class="row"><a href="#scuola" class="btn sm">‹ Classi</a><h1 class="grow" style="color:var(--scuola)">Classe ${esc(c.name)}${c.mine ? ` <span class="tag" style="--c:var(--scuola)">la tua classe</span>` : c.dc ? ` <span class="muted small" style="font-weight:400">· docente di classe ${esc(c.dc)}</span>` : ''}</h1>
+      <button class="btn sm ghost" data-act="clsInfo" data-id="${c.id}" title="Docente di classe">✎ DC</button>
       <select style="width:auto" data-chg="jumpCls">${clsList().map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
     <div class="tabs">${CTABS.map(([k, n]) => `<a href="#" data-act="ctab" data-t="${k}" class="${k === tab ? 'on' : ''}">${n}</a>`).join('')}</div>${body}`;
 }
 ACT.jumpCls = (d, t) => go('scuola/' + t.value);
+ACT.clsInfo = d => { const c = D.classes[d.id]; modal(`<form><h2 style="margin-top:0">Classe ${esc(c.name)}</h2>
+  <label class="fld"><span>Docente di classe</span><input name="dc" value="${esc(c.dc)}"></label>
+  <label class="row small fld"><input type="checkbox" name="mine" ${c.mine ? 'checked' : ''}> Sono io il docente di classe</label>${btns()}</form>`, fd => {
+  if(fd.mine) clsList().forEach(x => { if(x.mine && x.id !== c.id){ x.mine = false; put('classes', x); } });
+  c.dc = fd.dc.trim(); c.mine = !!fd.mine; put('classes', c); }); };
 ACT.ctab = d => { UI.ctab = d.t; saveUI(); render(); };
 
 function cAllievi(c){
@@ -710,7 +716,7 @@ function todaySchool(){
       if(!s.classId) return `<div class="li"><span class="when" style="width:92px">${s.start}–${s.end}</span><div class="body"><b>${esc(s.what || s.cls)}</b></div></div>`;
       const l = lessonOf(s.classId, d), prev = lastLesson(s.classId, d);
       return `<div class="li"><span class="when" style="width:92px">${s.start}–${s.end}</span><div class="body">
-        <div class="row"><a href="#" data-act="goDiario" data-id="${s.classId}"><b>${esc(s.cls)}</b></a><span class="muted small">${esc(s.what || '')}${s.room ? ' · ' + esc(s.room) : ''}</span>${flags(l)}</div>
+        <div class="row"><a href="#" data-act="goDiario" data-id="${s.classId}"><b>${esc(s.cls)}</b></a><span class="muted small">${esc(s.what || '')}${s.room ? ' · ' + esc(s.room) : ''}${(D.classes[s.classId] || {}).mine ? ' · la tua classe' : (D.classes[s.classId] || {}).dc ? ' · DC ' + esc(D.classes[s.classId].dc) : ''}</span>${flags(l)}</div>
         ${prev ? `<div class="small muted">Ultima volta (${fmtShort(prev.date)}): ${esc(prev.text)}</div>` : ''}
         <textarea rows="1" data-chg="lesTxt" data-c="${s.classId}" data-d="${d}" placeholder="Cosa fai oggi / cosa preparare…" style="margin-top:4px;min-height:38px">${esc(l ? l.text : '')}</textarea></div></div>`;
     }).join('')}</div>
@@ -856,7 +862,7 @@ function importSchool(j){
   j.classes.forEach(jc => {
     let c = clsByName(jc.name);
     if(!c){ c = put('classes', {name:jc.name, ord:clsList().length}); for(let k = 1; k <= 4; k++) put('tests', {classId:c.id, n:k, title:'', date:'', state:TEST_STATES[0], grades:{}}); }
-    if(jc.dc || jc.note){ if(jc.dc) c.dc = jc.dc; if(jc.note && !(c.note || '').includes(jc.note)) c.note = ((c.note || '') + '\n' + jc.note).trim(); put('classes', c); }
+    if(jc.dc || jc.note || jc.mine){ if(jc.dc) c.dc = jc.dc; if(jc.mine) c.mine = true; if(jc.note && !(c.note || '').includes(jc.note)) c.note = ((c.note || '') + '\n' + jc.note).trim(); put('classes', c); }
     const map = {};
     jc.students.forEach(js => {
       const full = nrm(js.key);
