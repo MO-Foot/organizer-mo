@@ -168,6 +168,7 @@ document.addEventListener('visibilitychange', async () => { if(document.visibili
 function seed(){
   const ev = (o) => put('events', Object.assign({recur:'', skip:[]}, o));
   ev({title:'Gloria · Hip-Hop', area:'famiglia', who:'Gloria', date:'2026-12-07', start:'17:00', end:'18:45', recur:'weekly'});
+  ev({title:'Gloria · ASA Sport', area:'famiglia', who:'Gloria', date:'2026-12-10', start:'17:00', end:'18:00', recur:'weekly'});
   ev({title:'Giulia · ASA Sport', area:'famiglia', who:'Giulia', date:'2026-12-10', start:'16:00', end:'17:00', recur:'weekly'});
   ev({title:'Incontro online con Nikolas', area:'dfa', date:'2026-12-07', start:'17:00', end:'18:00', recur:'weekly', note:'Incontro settimanale DPP'});
   ev({title:'Scouting: partita da definire', area:'scout', date:'2026-12-12', recur:'weekly', note:'Scrivi qui la partita (categoria, squadre, luogo, ora). Salta i sabati della pausa invernale.'});
@@ -681,7 +682,7 @@ function vCas(){
   return areaHead('cas', 'SUFFP Lugano. Per il modulo serve almeno l\'80% di presenza ai corsi in presenza/sincroni.')
     + dlBlock('cas', {title:'Consegne e certificazioni'})
     + `<div class="row"><h2 class="grow">Giornate in programma</h2><button class="btn sm" data-act="newEv" data-area="cas">+ Giornata SUFFP</button></div>
-    ${withUp(upcoming('cas', 60), 'Nessuna giornata inserita. Aggiungi le date dei corsi (spesso giovedì pomeriggio) dal calendario Moodle.')}`;
+    ${withUp(upcoming('cas', 60), 'Nessuna giornata di corso inserita. Aggiungile con «+ Giornata SUFFP» (spesso giovedì pomeriggio).')}`;
 }
 
 /* ================= vista: DFA ================= */
