@@ -203,6 +203,25 @@ function seed(){
   put('meta', {id:'seed', v:1});
 }
 
+/* aggiunte successive ai dati iniziali: ognuna gira una sola volta (meta/seed2, …) */
+function seedUpdates(){
+  if(!D.meta.seed2){
+    /* calendario CAS FD 2026-27 (giornate del giovedì pomeriggio, SUFFP Lugano) */
+    const P = '🏠 Lugano', O = '🌐 online';
+    [['2026-12-10','A.3: Digital Lab',P], ['2026-12-17','A.3: Creare sussidi digitali',P],
+     ['2027-01-07','Seminario di progettazione',P], ['2027-01-14','B.1: Coinvolgere e monitorare',O], ['2027-01-21','B.1: Digital Lab',P], ['2027-01-28','B.1: Digital Lab',P],
+     ['2027-02-04','B.1: Video interattivi',P],
+     ['2027-03-04','B.2: IA e progettazione didattica',P], ['2027-03-11','B.2: IA e Literacy allievi',P], ['2027-03-18','B.4: Media education',P], ['2027-03-25','B.3: Dispositivi collaborativi',O],
+     ['2027-04-08','B.4: Media education',P], ['2027-04-15','B.5: Gamification',O], ['2027-04-22','B.5: Digital Lab',P], ['2027-04-28','B.6: Artigianato digitale',P + ' (sul calendario è il 28, che è un mercoledì: verifica)'],
+     ['2027-05-13','B.7: Processi riflessivi',P]]
+      .forEach(([date, t, where]) => put('events', {title:'CAS · ' + t + (where ? ' · ' + where.split(' (')[0] : ''), area:'cas', date, recur:'', skip:[], note:(where.includes('Lugano') ? 'In presenza alla SUFFP di Lugano. ' : where ? 'Online. ' : '') + (where.includes('(') ? where.slice(where.indexOf('(') + 1, -1) + '. ' : '') + 'Pomeriggio: correggi l\'orario se serve.'}));
+    const col = all('deadlines').find(x => /^Modulo A: colloquio orale/.test(x.title || ''));
+    if(col){ col.title = 'Modulo A: colloquio orale certificativo (18, 20 o 25 febbraio)'; col.date = '2027-02-18'; col.note = (col.note || '') + '\nDate aggiornate dal calendario CAS (il PDF diceva 17/18/25). Correggi la data quando conosci la tua.'; put('deadlines', col); }
+    put('deadlines', {title:'Modulo B: consegna certificazione', area:'cas', date:'2027-07-07', note:'Dal calendario CAS FD 2026-27.', done:false, check:[]});
+    put('meta', {id:'seed2', v:1});
+  }
+}
+
 /* ================= calendario: occorrenze ================= */
 function occurs(e, d){
   if(!e.date) return false;
@@ -1305,7 +1324,7 @@ function loginView(){
       try{
         await login(fd.email.trim(), fd.pass); store('org.lastEmail', fd.email.trim());
         await flush(); const ok = await pull();
-        if(ok && !D.meta.seed) seed();
+        if(ok){ if(!D.meta.seed) seed(); seedUpdates(); }
         boot();
       }catch(e){ $('#lerr').textContent = e.message; b.disabled = false; }
     };
@@ -1325,5 +1344,5 @@ function boot(){
   render(); bootCapture();
 }
 boot();
-if(AUTH.uid && CFG.apiKey){ flush().then(() => pull()).then(ok => { if(ok){ if(!D.meta.seed) seed(); render(); } }); }
+if(AUTH.uid && CFG.apiKey){ flush().then(() => pull()).then(ok => { if(ok){ if(!D.meta.seed) seed(); seedUpdates(); render(); } }); }
 if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
