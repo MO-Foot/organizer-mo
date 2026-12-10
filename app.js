@@ -528,17 +528,52 @@ ACT.newClass = () => modal(`<form><h2 style="margin-top:0">Nuova classe</h2><lab
   const c = put('classes', {name:fd.n.trim(), ord:clsList().length});
   for(let k = 1; k <= 4; k++) put('tests', {classId:c.id, n:k, title:'', date:'', state:TEST_STATES[0], grades:{}});
 });
-const CTABS = [['allievi','Allievi'],['diario','Diario lezioni'],['registro','Registro'],['verifiche','Verifiche e voti'],['segnalazioni','Note e colloqui'],['giudizi','Giudizi'],['programma','Programma annuale']];
+const CTABS = [['allievi','Allievi'],['cdc','Consiglio di classe'],['diario','Diario lezioni'],['registro','Registro'],['verifiche','Verifiche e voti'],['segnalazioni','Note e colloqui'],['giudizi','Giudizi'],['programma','Programma annuale']];
 function vClass(c){
   const tab = CTABS.some(t => t[0] === UI.ctab) ? UI.ctab : 'allievi';
-  const body = {allievi:cAllievi, diario:cDiario, registro:cRegistro, verifiche:cVerifiche, segnalazioni:cNote, giudizi:cGiudizi, programma:cProgramma}[tab](c);
+  const body = {allievi:cAllievi, cdc:cCdc, diario:cDiario, registro:cRegistro, verifiche:cVerifiche, segnalazioni:cNote, giudizi:cGiudizi, programma:cProgramma}[tab](c);
   return `<div class="row"><a href="#scuola" class="btn sm">‹ Classi</a><h1 class="grow" style="color:var(--scuola)">Classe ${esc(c.name)}${c.mine ? ` <span class="tag" style="--c:var(--scuola)">la tua classe</span>` : c.dc ? ` <span class="muted small" style="font-weight:400">· docente di classe ${esc(c.dc)}</span>` : ''}</h1>
       <button class="btn sm ghost" data-act="clsInfo" data-id="${c.id}" title="Docente di classe">✎ DC</button>
       <select style="width:auto" data-chg="jumpCls">${clsList().map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
-    ${remBlock(c.id)}
+    ${cdcLine(c)}${remBlock(c.id)}
     <div class="tabs">${CTABS.map(([k, n]) => `<a href="#" data-act="ctab" data-t="${k}" class="${k === tab ? 'on' : ''}">${n}</a>`).join('')}</div>${body}`;
 }
 ACT.jumpCls = (d, t) => go('scuola/' + t.value);
+/* ---------- consiglio di classe (docenti ed email: solo nel database, arrivano dall'import) ---------- */
+const myMail = () => String((D.meta.school || {}).me || '').toLowerCase();
+const isSupport = r => /sostegno|differenziazione/i.test(r.subj);
+const splitMails = e => String(e || '').split(/[;,]\s*/).map(x => x.trim().toLowerCase()).filter(Boolean);
+const cdcMails = rows => [...new Set(rows.flatMap(r => splitMails(r.email)))].filter(x => x !== myMail());
+const mailA = (m, t) => m ? `<a href="mailto:${esc(m)}">${esc(t || m)}</a>` : '';
+function cdcLine(c){
+  const R = c.cdc || []; if(!R.length) return '';
+  const dc = R.find(r => r.dc), sup = R.filter(isSupport);
+  return `<div class="card small" style="margin-top:8px;${c.mine ? 'border-left:4px solid var(--scuola)' : ''}">
+    ${c.mine ? '<b>⭐ Sei il docente di classe.</b> ' : dc ? `<span class="muted">DC:</span> ${mailA(splitMails(dc.email)[0], dc.name)} · ` : ''}
+    ${sup.map(r => `<span class="muted">${esc(r.subj)}:</span> <b>${mailA(splitMails(r.email)[0], r.name)}</b>`).join(' · ')}
+    · <a href="#" data-act="ctab" data-t="cdc">consiglio di classe (${cdcMails(R).length} docenti) ›</a></div>`;
+}
+function cCdc(c){
+  const R = c.cdc || [];
+  if(!R.length) return `<p class="muted">Nessun consiglio di classe. Importalo con il file di import (Impostazioni → Scuola) o inseriscilo a mano.</p><button class="btn sm" data-act="cdcEdit" data-id="${c.id}">Inserisci a mano</button>`;
+  const first = R.filter(r => r.dc || isSupport(r)), rest = R.filter(r => !r.dc && !isSupport(r));
+  const row = r => { const me = splitMails(r.email).includes(myMail()) && splitMails(r.email).length === 1;
+    return `<tr style="${r.dc ? 'font-weight:600;' : ''}${isSupport(r) ? 'background:var(--surface-2)' : ''}"><td><input type="checkbox" class="cdc-sel" value="${esc(r.email)}" ${me ? 'disabled' : ''}></td><td>${r.dc ? 'Docenza di classe' : esc(r.subj)}${r.grp ? ` <span class="muted small">${esc(r.grp)}</span>` : ''}</td><td>${esc(r.name)}${me ? ' <span class="tag" style="--c:var(--scuola)">tu</span>' : ''}</td><td class="small">${splitMails(r.email).map(m => mailA(m)).join(', ')}</td></tr>`; };
+  return `<div class="row" style="flex-wrap:wrap"><button class="btn sm pri" data-act="cdcCopy" data-id="${c.id}" data-w="all">Copia email di tutti</button><button class="btn sm" data-act="cdcCopy" data-id="${c.id}" data-w="sel">Copia selezionate</button>
+      <button class="btn sm" data-act="cdcMail" data-id="${c.id}" data-w="all">✉ Scrivi a tutti</button><button class="btn sm" data-act="cdcMail" data-id="${c.id}" data-w="sel">✉ Scrivi ai selezionati</button><span class="grow"></span><button class="btn sm ghost" data-act="cdcEdit" data-id="${c.id}">✎ Modifica</button></div>
+    <p class="small muted">${cdcMails(R).length} indirizzi diversi${myMail() ? ' (il tuo è escluso)' : ''}. In evidenza docente di classe e sostegno.</p>
+    <div class="scroll"><table class="tbl"><tr><th style="width:30px"><input type="checkbox" data-chg="cdcAll"></th><th>Materia</th><th>Docente</th><th>Email</th></tr>${first.concat(rest).map(row).join('')}</table></div>`;
+}
+const cdcPick = (c, w) => w === 'all' ? cdcMails(c.cdc || []) : [...new Set($$('.cdc-sel:checked').flatMap(x => splitMails(x.value)))].filter(x => x !== myMail());
+ACT.cdcAll = (d, el) => $$('.cdc-sel:not(:disabled)').forEach(x => x.checked = el.checked);
+ACT.cdcCopy = async d => { const L = cdcPick(D.classes[d.id], d.w); if(!L.length){ toast('Nessuna email selezionata'); return; }
+  try{ await navigator.clipboard.writeText(L.join('; ')); toast(L.length + ' email copiate'); }catch(e){ prompt('Copia le email:', L.join('; ')); } };
+ACT.cdcMail = d => { const L = cdcPick(D.classes[d.id], d.w); if(!L.length){ toast('Nessuna email selezionata'); return; } location.href = 'mailto:' + L.join(','); };
+ACT.cdcEdit = d => { const c = D.classes[d.id]; modal(`<form><h2 style="margin-top:0">Consiglio di classe · ${esc(c.name)}</h2>
+  <p class="small muted">Una riga per docente: <code>Materia | gruppo | Cognome Nome | email</code>. Metti <code>*</code> davanti al docente di classe.</p>
+  <textarea name="t" rows="14">${esc((c.cdc || []).map(r => (r.dc ? '*' : '') + [r.subj, r.grp || '', r.name, r.email].join(' | ')).join('\n'))}</textarea>${btns()}</form>`, fd => {
+  c.cdc = fd.t.split('\n').map(x => x.trim()).filter(Boolean).map(x => { const dc = x.startsWith('*'); const [subj, grp, name, email] = x.replace(/^\*/, '').split('|').map(y => (y || '').trim()); const r = {subj, grp, name, email:(email || '').toLowerCase()}; if(dc) r.dc = true; return r; });
+  put('classes', c); }); };
 /* promemoria della classe (vanno anche nei «Da fare») */
 function remBlock(cid, sid){
   const R = all('deadlines').filter(x => sid ? x.studentId === sid : x.classId === cid).sort(byDate);
@@ -605,6 +640,7 @@ ACT.stu = d => {
   const J = all('judg').filter(j => j.studentId === s.id);
   $('#mbox').innerHTML = `<div class="row"><h2 class="grow" style="margin:0">${esc(stuName(s))}</h2><button class="btn sm" data-act="editStuB" data-id="${s.id}">✎ Modifica</button><button class="btn sm" data-act="close">✕</button></div>
     ${stuContacts(s)}
+    ${(() => { const c = D.classes[s.classId]; const sup = ((c && c.cdc) || []).filter(isSupport); return sup.length ? `<div class="small" style="margin-top:6px">${sup.map(r => `<span class="muted">${esc(r.subj)}:</span> ${mailA(splitMails(r.email)[0], r.name)}`).join(' · ')}</div>` : ''; })()}
     ${remBlock(s.classId, s.id)}
     ${s.info ? `<h3>Info</h3><p class="small" style="white-space:pre-wrap">${esc(s.info)}</p>` : ''}
     <h3>Voti</h3><div class="row" style="flex-wrap:wrap">${T.map(t => `<span class="chip" title="${esc(t.title)}">${esc(testLbl(t))}: <b>${esc(fmtG((t.grades || {})[s.id]) || '–')}</b></span>`).join('')}<span class="chip">Media: <b>${avg(T.map(t => (t.grades || {})[s.id]))}</b></span></div>
@@ -907,16 +943,18 @@ ACT.importSchool = async (d, el) => {
 };
 function importSchool(j){
   const R = {s:0, n:0, m:0, l:0, t:0};
-  if(j.timetable || j.holidays){
+  if(j.timetable || j.holidays || j.me){
     const sc = Object.assign({id:'school'}, D.meta.school || {});
     if(j.timetable && !(sc.tt || []).length) sc.tt = j.timetable;
     if(j.holidays) sc.holidays = j.holidays;
+    if(j.me) sc.me = j.me;
     put('meta', sc);
   }
   (j.todos || []).forEach(t => { if(!all('deadlines').some(x => x.title === t)) put('deadlines', {title:t, area:'scuola', date:'', done:false, check:[]}); });
   j.classes.forEach(jc => {
     let c = clsByName(jc.name);
     if(!c){ c = put('classes', {name:jc.name, ord:clsList().length}); for(let k = 1; k <= 4; k++) put('tests', {classId:c.id, n:k, title:'', date:'', state:TEST_STATES[0], grades:{}}); }
+    if(jc.cdc){ c.cdc = jc.cdc; put('classes', c); }
     if(jc.dc || jc.note || jc.mine){ if(jc.dc) c.dc = jc.dc; if(jc.mine) c.mine = true; if(jc.note && !(c.note || '').includes(jc.note)) c.note = ((c.note || '') + '\n' + jc.note).trim(); put('classes', c); }
     const map = {};
     jc.students.forEach(js => {
