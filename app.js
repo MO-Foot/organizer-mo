@@ -61,7 +61,9 @@ function relDays(s){
 }
 
 /* ================= stato ================= */
-let CFG = load(CFGK) || {};
+/* progetto Firebase «organizer-mo» (la apiKey di Firebase non è segreta: la protezione la fanno le regole del database) */
+const CFG_DEFAULT = {apiKey:'AIzaSyABFG0IqCDTEK960SZwBVOEJpu5kwiLYRU', db:'https://organizer-mo-default-rtdb.europe-west1.firebasedatabase.app'};
+let CFG = load(CFGK) || CFG_DEFAULT;
 let AUTH = load(AUTHK) || {};
 let D = load(DATAK) || {};
 let PEND = load(PENDK) || {};

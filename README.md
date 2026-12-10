@@ -18,7 +18,7 @@ all'utente che ha fatto il login. Sul dispositivo resta una copia per l'uso offl
 3. **Realtime Database** → *Crea database* → posizione **europe-west1 (Belgio)** → *Avvia in modalità bloccata*.
    - Scheda *Regole*: incolla il contenuto di `database.rules.json` e *Pubblica*.
 4. **Impostazioni progetto** (ingranaggio) → *Le tue app* → icona web `</>` → registra l'app (senza Hosting) → copia il blocco `firebaseConfig`.
-5. Apri l'app, incolla il blocco `firebaseConfig` al primo avvio, poi entra con email e password.
+5. La configurazione del progetto `organizer-mo` è già dentro `app.js`: apri l'app ed entra con email e password.
    Al primo login l'app crea da sola classi, verifiche, attività ricorrenti e scadenze già note.
 
 ## Pubblicazione

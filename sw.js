@@ -1,7 +1,7 @@
 /* Service worker "Organizer MO": l'app si apre anche senza rete.
    Strategia: rete prima (così vedi subito gli aggiornamenti), cache se offline.
    I dati NON passano da qui: arrivano da Firebase e restano fuori dalla cache. */
-const CACHE = "organizer-mo-v1";
+const CACHE = "organizer-mo-v2";
 const SHELL = ["./", "./index.html", "./app.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
