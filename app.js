@@ -16,13 +16,13 @@ const AREAS = {
   altro:    {n:'Altro', i:'📌'},
 };
 const AREA_KEYS = Object.keys(AREAS);
-const COLLS = ['events','deadlines','classes','students','tests','notes','judg','program','raduni','players','pnotes','dfalog','visits','links','meta'];
+const COLLS = ['events','deadlines','classes','students','tests','notes','judg','program','raduni','players','pnotes','dfalog','visits','links','meta','marks','lessons'];
 const CLASSES = ['1D','2C','2D','2E','3F','3G','4A','4B','4D','4F'];
 const PEOPLE = ['Valentina','Gloria','Giulia'];
 const WD = ['lun','mar','mer','gio','ven','sab','dom'];
 const WDL = ['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato','Domenica'];
 const MESI = ['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
-const NOTE_TYPES = ['Comportamento','Compiti non fatti','Materiale dimenticato','Positiva','Colloquio genitori','Altro'];
+const NOTE_TYPES = ['Comportamento','Compiti non fatti','Materiale dimenticato','Positiva','Colloquio genitori','Consiglio di classe','Altro'];
 const TEST_STATES = ['da preparare','preparata','svolta','corretta','restituita'];
 const PERIODS = ['1° semestre','2° semestre'];
 const CFGK = 'org.cfg', AUTHK = 'org.auth', DATAK = 'org.data', PENDK = 'org.pend', UIK = 'org.ui';
@@ -278,11 +278,12 @@ document.addEventListener('change', e => {
 /* ================= modale ================= */
 function modal(html, onSave){
   $('#mbox').innerHTML = html; $('#modal').classList.remove('hidden');
+  $('#mbox').classList.remove('wide');
   const f = $('#mbox form');
   if(f) f.onsubmit = ev => { ev.preventDefault(); const fd = Object.fromEntries(new FormData(f)); if(onSave(fd, f) !== false) closeModal(); };
   const first = $('#mbox input:not([type=hidden]), #mbox textarea'); if(first && window.innerWidth > 820) first.focus();
 }
-function closeModal(){ $('#modal').classList.add('hidden'); $('#mbox').innerHTML = ''; render(); }
+function closeModal(){ $('#modal').classList.add('hidden'); $('#mbox').classList.remove('wide'); $('#mbox').innerHTML = ''; render(); }
 $('#modal').addEventListener('mousedown', e => { if(e.target.id === 'modal') closeModal(); });
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && !$('#modal').classList.contains('hidden')) closeModal(); });
 ACT.close = () => closeModal();
@@ -414,7 +415,7 @@ function vWeek(){
       ${gcalBtn()}<button class="btn pri" data-act="newEv">+ Impegno</button></div>
     <div class="chips" style="margin-bottom:10px">${AREA_KEYS.map(k => `<span class="chip ${hide.has(k) ? 'off' : ''}" data-act="hideA" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
     ${overdue.length ? `<div class="card" style="border-color:var(--bad);margin-bottom:10px"><b class="late">In ritardo:</b> ${overdue.map(x => `<a href="#" data-act="editDl" data-id="${x.id}">${esc(x.title)}</a>`).join(' · ')}</div>` : ''}
-    <div class="week">${html}</div>
+    ${UI.week === 0 ? todaySchool() : ''}<div class="week">${html}</div>
     <div class="row"><h2 class="grow">Prossime scadenze</h2><a href="#scadenze" class="small">tutte ›</a></div>
     <div class="list">${soon.map(dlItem).join('') || '<p class="muted">Nessuna scadenza in arrivo.</p>'}</div>`;
 }
@@ -466,14 +467,14 @@ function vSchool(cid){
     const next = ts.filter(x => x.date && x.date >= t).sort(byDate)[0];
     const nn = all('notes').filter(n => n.classId === c.id && n.date && diffD(n.date, t) <= 30).length;
     return `<a class="card" href="#scuola/${c.id}" style="text-decoration:none;color:inherit;border-top:4px solid var(--scuola)">
-      <div class="row"><h2 style="margin:0" class="grow">${esc(c.name)}</h2><span class="muted small">${st} allievi</span></div>
+      <div class="row"><h2 style="margin:0" class="grow">${esc(c.name)}</h2><span class="muted small">${st} allievi</span></div>${c.dc ? `<div class="small muted">DC ${esc(c.dc)}</div>` : ''}
       <div class="small" style="margin-top:6px">Verifiche: ${done}/${ts.length} svolte${next ? ` · prossima ${fmtD(next.date)}` : ''}</div>
       ${nn ? `<div class="small muted">${nn} segnalazioni negli ultimi 30 giorni</div>` : ''}
       <div class="bar" style="--c:var(--scuola)"><i style="width:${ts.length ? Math.round(done / ts.length * 100) : 0}%"></i></div></a>`;
   }).join('');
   const nextTests = all('tests').filter(x => x.date && x.date >= t).sort(byDate).slice(0, 8);
   return areaHead('scuola', 'Le tue classi. I nomi degli allievi stanno solo nel database protetto dal tuo login.')
-    + `<div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="newClass">+ Classe</button></div>
+    + todaySchool() + `<div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="newClass">+ Classe</button></div>
     <div class="grid">${cards}</div>
     <h2>Prossime verifiche</h2>${nextTests.length ? `<div class="list">${nextTests.map(x => `<a class="li" href="#scuola/${x.classId}" data-act="goTests" data-id="${x.classId}" style="text-decoration:none;color:inherit"><span class="when" style="width:105px">${fmtD(x.date)}</span><div class="body"><b>${esc((D.classes[x.classId] || {}).name)}</b> · Verifica ${x.n}${x.title ? ' · ' + esc(x.title) : ''} <span class="muted small">(${x.state})</span></div></a>`).join('')}</div>` : '<p class="muted">Nessuna verifica con data. Aprile una classe e metti le date.</p>'}
     ${dlBlock('scuola')}`;
@@ -483,11 +484,11 @@ ACT.newClass = () => modal(`<form><h2 style="margin-top:0">Nuova classe</h2><lab
   const c = put('classes', {name:fd.n.trim(), ord:clsList().length});
   for(let k = 1; k <= 4; k++) put('tests', {classId:c.id, n:k, title:'', date:'', state:TEST_STATES[0], grades:{}});
 });
-const CTABS = [['allievi','Allievi'],['verifiche','Verifiche e voti'],['segnalazioni','Segnalazioni'],['giudizi','Giudizi'],['programma','Programma annuale']];
+const CTABS = [['allievi','Allievi'],['diario','Diario lezioni'],['registro','Registro'],['verifiche','Verifiche e voti'],['segnalazioni','Note e colloqui'],['giudizi','Giudizi'],['programma','Programma annuale']];
 function vClass(c){
   const tab = CTABS.some(t => t[0] === UI.ctab) ? UI.ctab : 'allievi';
-  const body = {allievi:cAllievi, verifiche:cVerifiche, segnalazioni:cNote, giudizi:cGiudizi, programma:cProgramma}[tab](c);
-  return `<div class="row"><a href="#scuola" class="btn sm">‹ Classi</a><h1 class="grow" style="color:var(--scuola)">Classe ${esc(c.name)}</h1>
+  const body = {allievi:cAllievi, diario:cDiario, registro:cRegistro, verifiche:cVerifiche, segnalazioni:cNote, giudizi:cGiudizi, programma:cProgramma}[tab](c);
+  return `<div class="row"><a href="#scuola" class="btn sm">‹ Classi</a><h1 class="grow" style="color:var(--scuola)">Classe ${esc(c.name)}${c.dc ? ` <span class="muted small" style="font-weight:400">· docente di classe ${esc(c.dc)}</span>` : ''}</h1>
       <select style="width:auto" data-chg="jumpCls">${clsList().map(x => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
     <div class="tabs">${CTABS.map(([k, n]) => `<a href="#" data-act="ctab" data-t="${k}" class="${k === tab ? 'on' : ''}">${n}</a>`).join('')}</div>${body}`;
 }
@@ -498,8 +499,8 @@ function cAllievi(c){
   const S = stuOf(c.id);
   return `<div class="row"><span class="grow muted">${S.length} allievi</span><button class="btn sm" data-act="importStu" data-id="${c.id}">Incolla elenco</button><button class="btn sm pri" data-act="newStu" data-id="${c.id}">+ Allievo</button></div>
     <div class="list" style="margin-top:8px">${S.map((s, i) => {
-      const nn = all('notes').filter(n => n.studentId === s.id);
-      return `<div class="li" data-act="stu" data-id="${s.id}" style="cursor:pointer"><span class="muted" style="width:22px">${i + 1}</span><div class="body"><b>${esc(s.last)}</b> ${esc(s.first)}${s.info ? `<div class="small muted">${esc(s.info)}</div>` : ''}</div>${nn.length ? `<span class="small muted">${nn.length} segn.</span>` : ''}</div>`;
+      const nn = all('notes').filter(n => n.studentId === s.id), mm = all('marks').filter(m => m.studentId === s.id);
+      return `<div class="li" data-act="stu" data-id="${s.id}" style="cursor:pointer"><span class="muted" style="width:22px">${i + 1}</span><div class="body"><b>${esc(s.last)}</b> ${esc(s.first)}${s.info ? `<div class="small muted" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(s.info)}</div>` : ''}</div><span class="small muted" style="text-align:right">${nn.length ? nn.length + ' note' : ''}${mm.length ? `<br>${mm.length} sigle` : ''}</span></div>`;
     }).join('') || '<p class="muted">Nessun allievo. Usa «Incolla elenco»: un allievo per riga, «Cognome Nome».</p>'}</div>
     <h2>Note sulla classe</h2><textarea data-chg="clsNote" data-id="${c.id}" rows="4" placeholder="Dinamiche, accordi, cose da ricordare…">${esc(c.note)}</textarea>`;
 }
@@ -524,9 +525,16 @@ function editStu(s){
   const isNew = !s.id;
   modal(`<form><h2 style="margin-top:0">${isNew ? 'Nuovo allievo' : esc(stuName(s))}</h2>
     <div class="two"><label class="fld"><span>Cognome</span><input name="last" value="${esc(s.last)}" required></label><label class="fld"><span>Nome</span><input name="first" value="${esc(s.first)}"></label></div>
-    <label class="fld"><span>Info utili (es. misure, PDP, contatti)</span><textarea name="info">${esc(s.info)}</textarea></label>
+    <label class="fld"><span>Info utili (es. misure, PEP, allergie)</span><textarea name="info" rows="4">${esc(s.info)}</textarea></label>
+    <div class="two"><label class="fld"><span>Data di nascita</span><input type="date" name="dob" value="${esc(s.dob)}"></label><label class="fld"><span>Nazionalità</span><input name="nat" value="${esc(s.nat)}"></label></div>
+    <div class="two"><label class="fld"><span>Indirizzo</span><input name="addr" value="${esc(s.addr)}"></label><label class="fld"><span>Località</span><input name="town" value="${esc(s.town)}"></label></div>
+    <div class="two"><label class="fld"><span>Telefono di casa</span><input name="tel" value="${esc(s.tel)}"></label><label class="fld"><span>Autorità parentale</span><input name="auth" value="${esc(s.auth)}"></label></div>
+    ${['father','mother'].map(k => { const p = s[k] || {}; return `<div class="two"><label class="fld"><span>${k === 'father' ? 'Padre' : 'Madre'}: nome e cognome</span><input name="${k}_n" value="${esc([p.first, p.last].filter(x => x && x !== '-').join(' | '))}" placeholder="Nome | Cognome"></label><label class="fld"><span>${k === 'father' ? 'Padre' : 'Madre'}: cellulare</span><input name="${k}_c" value="${esc(p.cel)}"></label></div>`; }).join('')}
+    <label class="fld"><span>Gruppi (lingue, religione, opzioni…)</span><input name="groups" value="${esc(s.groups)}"></label>
     <label class="fld"><span>Classe</span><select name="classId">${clsList().map(c => `<option value="${c.id}" ${c.id === s.classId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-    ${btns(isNew ? '' : 'delStu', s.id)}</form>`, fd => { Object.assign(s, {last:fd.last.trim(), first:fd.first.trim(), info:fd.info, classId:fd.classId}); put('students', s); });
+    ${btns(isNew ? '' : 'delStu', s.id)}</form>`, fd => {
+      const par = k => { const [first, last] = String(fd[k + '_n'] || '').split('|').map(x => x.trim()); return {first:first || '', last:last || '', cel:(fd[k + '_c'] || '').trim()}; };
+      Object.assign(s, {last:fd.last.trim(), first:fd.first.trim(), info:fd.info, classId:fd.classId, dob:fd.dob, nat:fd.nat, addr:fd.addr, town:fd.town, tel:fd.tel, auth:fd.auth, groups:fd.groups, father:par('father'), mother:par('mother')}); put('students', s); });
 }
 ACT.delStu = d => { if(confirm('Eliminare l\'allievo e le sue segnalazioni e giudizi?')){ all('notes').filter(n => n.studentId === d.id).forEach(n => del('notes', n.id)); all('judg').filter(j => j.studentId === d.id).forEach(j => del('judg', j.id)); del('students', d.id); closeModal(); } };
 /* scheda allievo */
@@ -536,9 +544,13 @@ ACT.stu = d => {
   const T = testsOf(s.classId);
   const J = all('judg').filter(j => j.studentId === s.id);
   $('#mbox').innerHTML = `<div class="row"><h2 class="grow" style="margin:0">${esc(stuName(s))}</h2><button class="btn sm" data-act="editStuB" data-id="${s.id}">✎ Modifica</button><button class="btn sm" data-act="close">✕</button></div>
-    ${s.info ? `<p class="small" style="white-space:pre-wrap">${esc(s.info)}</p>` : ''}
-    <h3>Voti</h3><div class="row">${T.map(t => `<span class="chip">V${t.n}: <b>${esc((t.grades || {})[s.id] || '–')}</b></span>`).join('')}<span class="chip">Media: <b>${avg(T.map(t => (t.grades || {})[s.id]))}</b></span></div>
-    <div class="row"><h3 class="grow">Segnalazioni</h3><button class="btn sm" data-act="newNote" data-c="${s.classId}" data-s="${s.id}">+ Segnalazione</button></div>
+    ${stuContacts(s)}
+    ${s.info ? `<h3>Info</h3><p class="small" style="white-space:pre-wrap">${esc(s.info)}</p>` : ''}
+    <h3>Voti</h3><div class="row" style="flex-wrap:wrap">${T.map(t => `<span class="chip" title="${esc(t.title)}">${esc(testLbl(t))}: <b>${esc(fmtG((t.grades || {})[s.id]) || '–')}</b></span>`).join('')}<span class="chip">Media: <b>${avg(T.map(t => (t.grades || {})[s.id]))}</b></span></div>
+    ${T.filter(t => (t.com || {})[s.id]).map(t => `<div class="small"><b>${esc(testLbl(t))}:</b> ${esc(t.com[s.id])}</div>`).join('')}
+    ${(() => { const M = all('marks').filter(m => m.studentId === s.id).sort(byDate); if(!M.length) return ''; const k = {}; M.forEach(m => k[m.code] = (k[m.code] || 0) + 1);
+      return `<h3>Registro</h3><div class="row" style="flex-wrap:wrap">${Object.entries(k).map(([c, n]) => `<span class="chip">${esc(c)}: <b>${n}</b></span>`).join('')}</div><div class="small muted">${M.map(m => fmtShort(m.date) + ' ' + esc(m.code)).join(' · ')}</div>`; })()}
+    <div class="row"><h3 class="grow">Note e colloqui</h3><button class="btn sm" data-act="newNote" data-c="${s.classId}" data-s="${s.id}">+ Nota</button></div>
     <div class="list">${N.map(noteItem).join('') || '<p class="muted small">Nessuna.</p>'}</div>
     <h3>Giudizi</h3>${PERIODS.map(p => { const j = J.find(x => x.period === p); return `<div class="small"><b>${p}:</b> ${j && j.text ? esc(j.text) : '<span class="muted">—</span>'}</div>`; }).join('')}`;
   $('#modal').classList.remove('hidden');
@@ -553,13 +565,33 @@ function cVerifiche(c){
       <label class="fld" style="margin-top:6px"><span>Argomento</span><input data-chg="testF" data-id="${t.id}" data-f="title" value="${esc(t.title)}"></label>
       <div class="two"><label class="fld"><span>Data</span><input type="date" data-chg="testF" data-id="${t.id}" data-f="date" value="${esc(t.date)}"></label>
       <label class="fld"><span>Stato</span><select data-chg="testF" data-id="${t.id}" data-f="state">${TEST_STATES.map(s => `<option ${s === t.state ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
-      <div class="small muted">Media classe: ${avg(S.map(s => (t.grades || {})[s.id]))}</div></div>`).join('')}</div>
+      <div class="row small"><span class="grow muted">Media classe: ${avg(S.map(s => (t.grades || {})[s.id]))}</span><button class="btn sm" data-act="testPts" data-id="${t.id}">${t.ex && t.ex.length ? `Punti (${t.ex.length} es.)` : 'Inserisci punti'}</button></div>
+      ${t.note ? `<div class="small muted" style="white-space:pre-wrap;margin-top:4px">${esc(t.note)}</div>` : ''}</div>`).join('')}</div>
     <div class="row" style="margin-top:8px"><button class="btn sm" data-act="addTest" data-id="${c.id}">+ Verifica extra</button></div>
-    <h2>Voti</h2>${S.length ? `<div class="scroll"><table class="tbl"><tr><th>Allievo</th>${T.map(t => `<th>V${t.n}</th>`).join('')}<th>Media</th></tr>
-      ${S.map(s => `<tr><td>${esc(stuName(s))}</td>${T.map(t => `<td class="num"><input inputmode="decimal" data-chg="grade" data-t="${t.id}" data-s="${s.id}" value="${esc((t.grades || {})[s.id])}"></td>`).join('')}<td><b>${avg(T.map(t => (t.grades || {})[s.id]))}</b></td></tr>`).join('')}</table></div>` : '<p class="muted">Aggiungi prima gli allievi.</p>'}`;
+    <h2>Voti</h2>${S.length ? `<div class="scroll"><table class="tbl"><tr><th>Allievo</th>${T.map(t => `<th title="${esc(t.title)}">${esc(testLbl(t))}</th>`).join('')}<th>Media</th></tr>
+      ${S.map(s => `<tr><td>${esc(stuName(s))}</td>${T.map(t => `<td class="num"><input inputmode="decimal" data-chg="grade" data-t="${t.id}" data-s="${s.id}" value="${esc(fmtG((t.grades || {})[s.id]))}" title="${esc(((t.com || {})[s.id]) || '')}">${(t.man || {})[s.id] ? '<span class="small muted" title="nota scritta a mano">✎</span>' : ''}</td>`).join('')}<td><b>${avg(T.map(t => (t.grades || {})[s.id]))}</b></td></tr>`).join('')}</table></div>` : '<p class="muted">Aggiungi prima gli allievi.</p>'}`;
 }
 ACT.testF = (d, el) => { const t = D.tests[d.id]; t[d.f] = el.value; put('tests', t); toast('Salvato'); if(d.f !== 'title') render(); };
-ACT.grade = (d, el) => { const t = D.tests[d.t]; t.grades = t.grades || {}; const v = el.value.trim().replace(',', '.'); if(v) t.grades[d.s] = v; else delete t.grades[d.s]; put('tests', t); render(); };
+ACT.grade = (d, el) => {
+  const t = D.tests[d.t]; t.grades = t.grades || {}; const v = el.value.trim().replace(',', '.');
+  if(t.ex && t.ex.length){ t.man = t.man || {}; const calc = gradeFrom((t.pts || {})[d.s], t.ex);
+    if(!v){ delete t.man[d.s]; if(calc != null) t.grades[d.s] = String(calc); else delete t.grades[d.s]; }   /* vuoto = torna alla nota calcolata */
+    else { t.grades[d.s] = v; if(calc == null || Math.abs(calc - parseFloat(v)) > 0.001) t.man[d.s] = true; else delete t.man[d.s]; } }
+  else if(v) t.grades[d.s] = v; else delete t.grades[d.s];
+  put('tests', t); render(); };
+const testLbl = t => t.title && (t.n > 4 || t.src && !t.src.endsWith(':main')) ? (t.title.length > 14 ? t.title.slice(0, 13) + '…' : t.title) : 'V' + t.n;
+function stuContacts(s){
+  const tel = n => n ? `<a href="tel:${esc(String(n).replace(/[^\d+]/g, '').replace(/^00/, '+'))}">${esc(n)}</a>` : '';
+  const par = (lbl, p) => p && (p.first || p.last || p.cel) && p.first !== '-' ? `<div><span class="muted">${lbl}:</span> ${esc([p.first, p.last].filter(Boolean).join(' '))} ${tel(p.cel)}</div>` : '';
+  const age = s.dob ? Math.floor(diffD(s.dob, today()) / 365.25) : '';
+  const rows = [
+    s.dob ? `<div><span class="muted">Nato/a il</span> ${esc(parseD(s.dob).toLocaleDateString('it-CH'))} (${age} anni)${s.nat ? ' · ' + esc(s.nat) : ''}</div>` : '',
+    s.addr || s.town ? `<div><span class="muted">Indirizzo:</span> ${esc([s.addr, s.town].filter(Boolean).join(', '))}${s.tel ? ' · casa ' + tel(s.tel) : ''}</div>` : '',
+    par('Padre', s.father), par('Madre', s.mother),
+    s.auth ? `<div><span class="muted">Autorità parentale:</span> ${esc(s.auth)}</div>` : '',
+    s.groups ? `<div><span class="muted">Gruppi:</span> ${esc(s.groups)}</div>` : ''].join('');
+  return rows ? `<div class="card small" style="margin-top:8px">${rows}</div>` : '';
+}
 ACT.addTest = d => { const n = Math.max(0, ...testsOf(d.id).map(t => t.n)) + 1; put('tests', {classId:d.id, n, title:'', date:'', state:TEST_STATES[0], grades:{}}); render(); };
 ACT.delTest = d => { if(confirm('Eliminare questa verifica e i suoi voti?')){ del('tests', d.id); render(); } };
 
@@ -625,6 +657,252 @@ ACT.copyProg = d => modal(`<form><h2 style="margin-top:0">Copia programma</h2><l
   const base = all('program').filter(p => p.classId === d.id).length;
   all('program').filter(p => p.classId === fd.from).sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0)).forEach((p, k) => put('program', {classId:d.id, ord:base + k, when:p.when, title:p.title, goal:p.goal, state:'pianificato'}));
 });
+
+/* ================= scuola: orario, diario lezioni, registro rapido, punti, import ================= */
+/* Le impostazioni della scuola (orario, vacanze, sigle) stanno nel database (meta/school), non nel codice. */
+const SCHOOL_DEF = {
+  start:'2026-08-31', end:'2027-06-16', minGrade:3, maxGrade:6,
+  codes:['MATERIALE','FIRMA','RITARDO','MAT+','MAT-'],
+  /* calendario scolastico cantonale 2026/27 (DECS): vacanze e festivi */
+  holidays:[['2026-10-31','2026-11-08','Vacanze autunnali'],['2026-12-08','2026-12-08','Immacolata'],['2026-12-24','2027-01-06','Vacanze di Natale'],
+    ['2027-02-06','2027-02-14','Carnevale'],['2027-03-19','2027-03-19','San Giuseppe'],['2027-03-26','2027-04-04','Vacanze di Pasqua'],
+    ['2027-05-06','2027-05-07','Ascensione'],['2027-05-17','2027-05-17','Lunedì di Pentecoste'],['2027-05-27','2027-05-27','Corpus Domini']],
+  tt:[],
+};
+const SC = () => Object.assign({}, SCHOOL_DEF, D.meta.school || {});
+const holidayOf = d => (SC().holidays || []).find(h => d >= h[0] && d <= (h[1] || h[0]));
+const isSchoolDay = d => d >= SC().start && d <= SC().end && wdIdx(d) < 5 && !holidayOf(d);
+const clsByName = n => clsList().find(c => c.name.toUpperCase() === String(n || '').toUpperCase());
+/* lezioni di un giorno dall'orario: [{start,end,cls,what,room,classId}] */
+function slotsOn(d){
+  if(!isSchoolDay(d)) return [];
+  return (SC().tt || []).filter(s => s.wd === wdIdx(d)).sort((a, b) => a.start.localeCompare(b.start)).map(s => Object.assign({classId:(clsByName(s.cls) || {}).id}, s));
+}
+/* date di lezione di una classe in un intervallo */
+function lessonDates(cid, from, to){
+  const c = D.classes[cid]; if(!c) return [];
+  const wds = new Set((SC().tt || []).filter(s => String(s.cls).toUpperCase() === c.name.toUpperCase()).map(s => s.wd));
+  const out = [];
+  for(let d = from; d <= to; d = addD(d, 1)) if(wds.has(wdIdx(d)) && isSchoolDay(d)) out.push(d);
+  return out;
+}
+const lesId = (cid, d) => 'L' + cid + '_' + d.replace(/-/g, '');
+const lessonOf = (cid, d) => D.lessons[lesId(cid, d)];
+function setLesson(cid, d, patch){
+  const l = lessonOf(cid, d) || {id:lesId(cid, d), classId:cid, date:d, text:''};
+  Object.assign(l, patch);
+  if(!l.text && !l.print && !l.sub && !l.done) del('lessons', l.id); else put('lessons', l);
+}
+const lastLesson = (cid, before) => all('lessons').filter(l => l.classId === cid && l.date < before && l.text).sort((a, b) => b.date.localeCompare(a.date))[0];
+const flags = l => `${l && l.print ? '<span class="tag" style="--c:var(--warn)">da stampare</span>' : ''}${l && l.sub ? '<span class="tag" style="--c:var(--accent)">supplenza</span>' : ''}`;
+
+/* ---------- Oggi a scuola (in apertura) ---------- */
+function nextSchoolDay(d){ for(let i = 0; i < 14; i++){ const x = addD(d, i); if(slotsOn(x).length) return x; } return ''; }
+function todaySchool(){
+  if(!(SC().tt || []).length) return '';
+  const t = today(), d = nextSchoolDay(t); if(!d) return '';
+  const S = slotsOn(d);
+  const toPrint = [];
+  for(let i = 0; i <= 7; i++){ const x = addD(t, i); slotsOn(x).forEach(s => { const l = s.classId && lessonOf(s.classId, x); if(l && l.print && !l.done) toPrint.push({d:x, s, l}); }); }
+  const head = d === t ? 'Oggi a scuola' : `Prossimo giorno di scuola: ${fmtD(d)}`;
+  return `<div class="card" style="border-top:4px solid var(--scuola);margin-bottom:12px"><div class="row"><h2 class="grow" style="margin:0">🏫 ${head}</h2><a href="#scuola" class="small">classi ›</a></div>
+    <div class="list" style="margin-top:8px">${S.map(s => {
+      if(!s.classId) return `<div class="li"><span class="when" style="width:92px">${s.start}–${s.end}</span><div class="body"><b>${esc(s.what || s.cls)}</b></div></div>`;
+      const l = lessonOf(s.classId, d), prev = lastLesson(s.classId, d);
+      return `<div class="li"><span class="when" style="width:92px">${s.start}–${s.end}</span><div class="body">
+        <div class="row"><a href="#" data-act="goDiario" data-id="${s.classId}"><b>${esc(s.cls)}</b></a><span class="muted small">${esc(s.what || '')}${s.room ? ' · ' + esc(s.room) : ''}</span>${flags(l)}</div>
+        ${prev ? `<div class="small muted">Ultima volta (${fmtShort(prev.date)}): ${esc(prev.text)}</div>` : ''}
+        <textarea rows="1" data-chg="lesTxt" data-c="${s.classId}" data-d="${d}" placeholder="Cosa fai oggi / cosa preparare…" style="margin-top:4px;min-height:38px">${esc(l ? l.text : '')}</textarea></div></div>`;
+    }).join('')}</div>
+    ${toPrint.length ? `<h3 style="margin-bottom:4px">🖨 Da stampare (prossimi 7 giorni)</h3><div class="list">${toPrint.map(x => `<div class="li"><input type="checkbox" data-chg="lesDone" data-c="${x.s.classId}" data-d="${x.d}" title="Stampato"><span class="when" style="width:80px">${fmtShort(x.d)}</span><div class="body"><b>${esc(x.s.cls)}</b> ${esc(x.l.text)}</div></div>`).join('')}</div>` : ''}</div>`;
+}
+ACT.goDiario = d => { UI.ctab = 'diario'; saveUI(); go('scuola/' + d.id); };
+ACT.lesTxt = (d, el) => { const v = el.value; setLesson(d.c, d.d, {text:v, print:/da stampare|stampar/i.test(v) || (lessonOf(d.c, d.d) || {}).print || false, sub:/supplenz/i.test(v) || (lessonOf(d.c, d.d) || {}).sub || false}); toast('Salvato'); };
+ACT.lesDone = (d, el) => { setLesson(d.c, d.d, {done:el.checked}); render(); };
+ACT.lesFlag = (d, el) => { setLesson(d.c, d.d, {[d.f]:el.checked}); render(); };
+
+/* ---------- diario lezioni di una classe ---------- */
+function cDiario(c){
+  const sc = SC(), t = today();
+  const hasTT = (sc.tt || []).some(s => String(s.cls).toUpperCase() === c.name.toUpperCase());
+  const dates = new Set(hasTT ? lessonDates(c.id, sc.start, sc.end) : []);
+  all('lessons').filter(l => l.classId === c.id).forEach(l => dates.add(l.date));
+  let list = [...dates].sort();
+  const from = addD(t, -21), to = addD(t, 21);
+  const short = !UI.diarioAll;
+  if(short) list = list.filter(d => d >= from && d <= to);
+  const nPrint = all('lessons').filter(l => l.classId === c.id && l.print && !l.done && l.date >= t).length;
+  return `<div class="row"><span class="grow muted small">${hasTT ? 'Le date vengono dal tuo orario, senza vacanze e festivi.' : 'Questa classe non è nell\'orario: aggiungila in Impostazioni → Scuola, oppure aggiungi una data a mano.'}${nPrint ? ` · <b>${nPrint} da stampare</b>` : ''}</span>
+      <button class="btn sm" data-act="diarioAll">${short ? 'Tutto l\'anno' : 'Solo ±3 settimane'}</button><button class="btn sm" data-act="lesNew" data-id="${c.id}">+ Data</button></div>
+    <div class="scroll" style="margin-top:8px"><table class="tbl"><tr><th style="width:110px">Data</th><th>Cosa ho fatto / cosa preparare</th><th style="width:70px" title="Da stampare">🖨</th><th style="width:70px" title="Supplenza">Suppl.</th></tr>
+    ${list.map(d => { const l = lessonOf(c.id, d) || all('lessons').find(x => x.classId === c.id && x.date === d);
+      return `<tr style="${d === t ? 'background:var(--surface-2)' : ''}"><td class="small">${d === t ? '<b>oggi</b><br>' : ''}${fmtD(d)}</td>
+      <td><textarea rows="1" data-chg="lesTxt" data-c="${c.id}" data-d="${d}" style="min-height:34px">${esc(l ? l.text : '')}</textarea></td>
+      <td><input type="checkbox" data-chg="lesFlag" data-f="print" data-c="${c.id}" data-d="${d}" ${l && l.print ? 'checked' : ''}>${l && l.print && l.done ? ' ✓' : ''}</td>
+      <td><input type="checkbox" data-chg="lesFlag" data-f="sub" data-c="${c.id}" data-d="${d}" ${l && l.sub ? 'checked' : ''}></td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">Nessuna lezione in questo periodo.</td></tr>'}</table></div>`;
+}
+ACT.diarioAll = () => { UI.diarioAll = !UI.diarioAll; saveUI(); render(); };
+ACT.lesNew = d => modal(`<form><h2 style="margin-top:0">Aggiungi una data al diario</h2><label class="fld"><span>Data</span><input type="date" name="d" value="${today()}" required></label><label class="fld"><span>Testo</span><textarea name="t"></textarea></label>${btns()}</form>`, fd => { setLesson(d.id, fd.d, {text:fd.t || '(lezione)'}); });
+
+/* ---------- registro rapido (sigle per data, come il foglio «Comportamento») ---------- */
+const marksOf = cid => all('marks').filter(m => m.classId === cid);
+function cRegistro(c){
+  const S = stuOf(c.id), M = marksOf(c.id), codes = SC().codes || [];
+  const code = UI.regCode && codes.includes(UI.regCode) ? UI.regCode : codes[0];
+  const day = UI.regDate || today();
+  const dates = [...new Set(M.map(m => m.date).concat([day]))].sort().reverse().slice(0, UI.regAll ? 999 : 8);
+  const cell = (s, d) => M.filter(m => m.studentId === s.id && m.date === d);
+  const tot = (s, k) => M.filter(m => m.studentId === s.id && m.code === k).length;
+  return `<div class="card small" style="margin-bottom:8px">Scegli la sigla e la data, poi tocca il <b>nome</b> dell'allievo per segnarla. Tocca una sigla nella tabella per toglierla.</div>
+    <div class="row" style="flex-wrap:wrap">${codes.map(k => `<span class="chip ${k === code ? '' : 'off'}" data-act="regCode" data-k="${esc(k)}"><b>${esc(k)}</b></span>`).join('')}
+      <input type="date" value="${day}" data-chg="regDate" style="width:auto"><span class="grow"></span><button class="btn sm ghost" data-act="regAll">${UI.regAll ? 'Ultime 8 date' : 'Tutte le date'}</button></div>
+    ${S.length ? `<div class="scroll" style="margin-top:8px"><table class="tbl"><tr><th>Allievo</th>${dates.map(d => `<th class="small" style="${d === day ? 'color:var(--scuola)' : ''}">${fmtShort(d)}</th>`).join('')}${codes.map(k => `<th class="small" title="totale ${esc(k)}">Σ ${esc(k)}</th>`).join('')}</tr>
+      ${S.map(s => `<tr><td><a href="#" data-act="regMark" data-s="${s.id}" data-c="${c.id}">${esc(stuName(s))}</a></td>
+        ${dates.map(d => `<td class="small">${cell(s, d).map(m => `<span class="tag" data-act="regDel" data-id="${m.id}" style="cursor:pointer;--c:${/\+$/.test(m.code) ? 'var(--ok)' : 'var(--warn)'}">${esc(m.code)}</span>`).join(' ')}</td>`).join('')}
+        ${codes.map(k => { const n = tot(s, k); return `<td class="small" style="text-align:center">${n || ''}</td>`; }).join('')}</tr>`).join('')}</table></div>` : '<p class="muted">Aggiungi prima gli allievi.</p>'}`;
+}
+ACT.regCode = d => { UI.regCode = d.k; saveUI(); render(); };
+ACT.regDate = (d, el) => { UI.regDate = el.value === today() ? '' : el.value; saveUI(); render(); };
+ACT.regAll = () => { UI.regAll = !UI.regAll; saveUI(); render(); };
+ACT.regMark = d => { const codes = SC().codes || []; const code = UI.regCode && codes.includes(UI.regCode) ? UI.regCode : codes[0]; put('marks', {classId:d.c, studentId:d.s, date:UI.regDate || today(), code}); toast(code + ' segnato'); render(); };
+ACT.regDel = d => { const m = D.marks[d.id]; if(m && confirm(`Togliere ${m.code} del ${fmtShort(m.date)}?`)){ del('marks', d.id); render(); } };
+
+/* ---------- verifiche a punti ---------- */
+function gradeFrom(pts, ex){
+  const sc = SC();
+  const maxTot = (ex || []).reduce((a, e) => a + (+e.max || 0), 0);
+  const vals = (pts || []).map(x => x === '' || x == null ? null : +x);
+  if(!maxTot || !vals.some(x => x != null && !isNaN(x))) return null;
+  const got = vals.reduce((a, x) => a + (x && !isNaN(x) ? x : 0), 0);
+  const g = Math.floor((1 + 5 * got / maxTot) * 4 + 0.5 + 1e-9) / 4;
+  return Math.min(sc.maxGrade || 6, Math.max(sc.minGrade || 1, g));
+}
+const fmtG = g => g == null || g === '' ? '' : String(+(+g).toFixed(2));
+ACT.testPts = d => {
+  const t = D.tests[d.id], S = stuOf(t.classId);
+  const ex = t.ex && t.ex.length ? t.ex : [{t:'Es. 1', max:10}];
+  modal(`<form><h2 style="margin-top:0">Punti · Verifica ${t.n}${t.title ? ' · ' + esc(t.title) : ''}</h2>
+    <label class="fld"><span>Esercizi: uno per riga, <code>nome | punti massimi</code> (massimo 0 = bonus)</span><textarea name="ex" rows="4">${esc(ex.map(e => e.t + ' | ' + fmtG(e.max)).join('\n'))}</textarea></label>
+    <p class="small muted">Scala: nota = 1 + 5 × percentuale, arrotondata al quarto (30% = 2.5, 80% = 5, 100% = 6), minimo ${SC().minGrade}. Se cambi gli esercizi, salva e riapri per vedere le nuove colonne. Una nota scritta a mano nella tabella «Voti» resta com'è (✎).</p>
+    <div class="scroll"><table class="tbl"><tr><th>Allievo</th>${ex.map((e, i) => `<th class="small">${esc(e.t)}<br><span class="muted">/${fmtG(e.max)}</span></th>`).join('')}<th>Nota</th></tr>
+    ${S.map(s => `<tr><td class="small">${esc(stuName(s))}</td>${ex.map((e, i) => `<td class="num"><input inputmode="decimal" name="p_${s.id}_${i}" value="${esc(fmtG(((t.pts || {})[s.id] || [])[i]))}"></td>`).join('')}<td><b>${esc(fmtG((t.grades || {})[s.id]))}</b>${(t.man || {})[s.id] ? ' ✎' : ''}</td></tr>`).join('')}</table></div>
+    ${btns()}</form>`, fd => {
+    const nex = fd.ex.split('\n').map(s => s.trim()).filter(Boolean).map(s => { const [n, m] = s.split('|').map(x => x.trim()); return {t:n, max:parseFloat(String(m || '0').replace(',', '.')) || 0}; });
+    t.ex = nex; t.pts = t.pts || {}; t.grades = t.grades || {}; t.man = t.man || {};
+    S.forEach(s => {
+      const p = ex.map((e, i) => { const v = String(fd[`p_${s.id}_${i}`] ?? '').trim().replace(',', '.'); return v === '' ? null : +v; });
+      if(p.some(x => x != null)) t.pts[s.id] = p.slice(0, nex.length); else delete t.pts[s.id];
+      if(!t.man[s.id]){ const g = gradeFrom(t.pts[s.id], nex); if(g != null) t.grades[s.id] = String(g); else delete t.grades[s.id]; }
+    });
+    put('tests', t); toast('Punti salvati');
+  });
+  $('#mbox').classList.add('wide');
+};
+
+/* ---------- impostazioni scuola ---------- */
+const WDS = ['lun','mar','mer','gio','ven'];
+function schoolSettings(){
+  const sc = SC();
+  return `<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Scuola</h3>
+    <p class="small">Importa i dati delle classi (allievi, contatti, info, colloqui, registro, diario, verifiche) dal file <code>organizer-scuola-import.json</code>. Puoi ripetere l'import: gli elementi già importati vengono aggiornati, non duplicati.</p>
+    <div class="row"><label class="btn pri">Importa dati scuola<input type="file" accept=".json" data-chg="importSchool" class="hidden"></label></div>
+    <form id="scf" style="margin-top:10px">
+    <label class="fld"><span>Orario (una lezione per riga: <code>giorno inizio-fine classe materia aula</code>, es. <code>lun 08:00-08:45 4D Geografia G3</code>)</span><textarea name="tt" rows="8">${esc((sc.tt || []).map(s => `${WDS[s.wd]} ${s.start}-${s.end} ${s.cls || '-'} ${s.what || ''}${s.room ? ' ' + s.room : ''}`).join('\n'))}</textarea></label>
+    <label class="fld"><span>Vacanze e festivi (una riga: <code>dal al descrizione</code>, date AAAA-MM-GG)</span><textarea name="hol" rows="5">${esc((sc.holidays || []).map(h => `${h[0]} ${h[1] || h[0]} ${h[2] || ''}`).join('\n'))}</textarea></label>
+    <div class="two"><label class="fld"><span>Inizio lezioni</span><input type="date" name="start" value="${esc(sc.start)}"></label><label class="fld"><span>Fine lezioni</span><input type="date" name="end" value="${esc(sc.end)}"></label></div>
+    <div class="two"><label class="fld"><span>Sigle del registro (separate da virgola)</span><input name="codes" value="${esc((sc.codes || []).join(', '))}"></label><label class="fld"><span>Nota minima nelle verifiche a punti</span><input name="min" inputmode="decimal" value="${esc(sc.minGrade)}"></label></div>
+    <div class="row"><span class="grow"></span><button class="btn">Salva impostazioni scuola</button></div></form></div>`;
+}
+function parseTT(txt){
+  return String(txt || '').split('\n').map(s => s.trim()).filter(Boolean).map(line => {
+    const m = line.match(/^(\w{3})\w*\s+(\d{1,2}[:.]\d{2})\s*-\s*(\d{1,2}[:.]\d{2})\s+(\S+)\s*(.*)$/); if(!m) return null;
+    const wd = WDS.indexOf(m[1].toLowerCase()); if(wd < 0) return null;
+    const hm = x => x.replace('.', ':').padStart(5, '0');
+    const rest = m[5].trim().split(/\s+/); const room = rest.length > 1 && /^[A-Z]?\d+$|^[A-Z]\d*$/.test(rest[rest.length - 1]) ? rest.pop() : '';
+    return {wd, start:hm(m[2]), end:hm(m[3]), cls:m[4] === '-' ? '' : m[4], what:rest.join(' '), room};
+  }).filter(Boolean);
+}
+function saveSchoolSettings(fd){
+  const sc = Object.assign({id:'school'}, D.meta.school || {});
+  sc.tt = parseTT(fd.tt);
+  sc.holidays = String(fd.hol || '').split('\n').map(s => s.trim()).filter(Boolean).map(s => { const m = s.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{4}-\d{2}-\d{2})?\s*(.*)$/); return m ? [m[1], m[2] || m[1], m[3]] : null; }).filter(Boolean);
+  sc.start = fd.start || SCHOOL_DEF.start; sc.end = fd.end || SCHOOL_DEF.end;
+  sc.codes = String(fd.codes || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+  sc.minGrade = parseFloat(String(fd.min).replace(',', '.')) || 1;
+  put('meta', sc); toast('Impostazioni scuola salvate'); render();
+}
+document.addEventListener('submit', e => { if(e.target.id === 'scf'){ e.preventDefault(); saveSchoolSettings(Object.fromEntries(new FormData(e.target))); } });
+
+/* ---------- import dal file generato dagli Excel ----------
+   Il file non sta nel repository: lo scegli dal tuo computer e i dati vanno solo nel tuo database. */
+const nrm = s => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/['’]/g, '').replace(/\s+/g, ' ').trim();
+ACT.importSchool = async (d, el) => {
+  const f = el.files[0]; el.value = ''; if(!f) return;
+  let j; try{ j = JSON.parse(await f.text()); }catch(e){ toast('File non valido'); return; }
+  if(j.kind !== 'organizer-mo-scuola'){ toast('Non è un file di import scuola'); return; }
+  const nS = j.classes.reduce((a, c) => a + c.students.length, 0);
+  if(!confirm(`Importare ${j.classes.length} classi e ${nS} allievi, con info, colloqui, registro, diario e verifiche?`)) return;
+  const r = importSchool(j); toast(`Importati: ${r.s} allievi, ${r.n} note, ${r.m} sigle, ${r.l} lezioni, ${r.t} verifiche`); render();
+};
+function importSchool(j){
+  const R = {s:0, n:0, m:0, l:0, t:0};
+  if(j.timetable || j.holidays){
+    const sc = Object.assign({id:'school'}, D.meta.school || {});
+    if(j.timetable && !(sc.tt || []).length) sc.tt = j.timetable;
+    if(j.holidays) sc.holidays = j.holidays;
+    put('meta', sc);
+  }
+  (j.todos || []).forEach(t => { if(!all('deadlines').some(x => x.title === t)) put('deadlines', {title:t, area:'scuola', date:'', done:false, check:[]}); });
+  j.classes.forEach(jc => {
+    let c = clsByName(jc.name);
+    if(!c){ c = put('classes', {name:jc.name, ord:clsList().length}); for(let k = 1; k <= 4; k++) put('tests', {classId:c.id, n:k, title:'', date:'', state:TEST_STATES[0], grades:{}}); }
+    if(jc.dc || jc.note){ if(jc.dc) c.dc = jc.dc; if(jc.note && !(c.note || '').includes(jc.note)) c.note = ((c.note || '') + '\n' + jc.note).trim(); put('classes', c); }
+    const map = {};
+    jc.students.forEach(js => {
+      const full = nrm(js.key);
+      let s = stuOf(c.id).find(x => nrm(x.last + ' ' + x.first) === full) || stuOf(c.id).find(x => nrm(x.imp) === full);
+      if(!s) s = {classId:c.id, last:js.last, first:js.first};
+      const keep = s.info || '';
+      Object.assign(s, {imp:js.key, dob:js.dob || s.dob || '', nat:js.nat || s.nat || '', addr:js.addr || s.addr || '', town:js.town || s.town || '', tel:js.tel || s.tel || '',
+        father:js.father || s.father || null, mother:js.mother || s.mother || null, auth:js.auth || s.auth || '', groups:js.groups || s.groups || ''});
+      if(js.info && !keep.includes(js.info)) s.info = (keep + '\n' + js.info).trim();
+      put('students', s); map[js.key] = s.id; R.s++;
+    });
+    const sid = k => map[k];
+    jc.notes.forEach(n => {
+      const s = sid(n.key); if(!s) return;
+      if(all('notes').some(x => x.studentId === s && x.date === n.date && x.text === n.text)) return;
+      put('notes', {classId:c.id, studentId:s, date:n.date || '', type:n.type, text:n.text, followup:false, closed:false}); R.n++;
+    });
+    jc.marks.forEach(m => {
+      const s = sid(m.key); if(!s) return;
+      if(all('marks').some(x => x.studentId === s && x.date === m.date && x.code === m.code)) return;
+      put('marks', {classId:c.id, studentId:s, date:m.date, code:m.code}); R.m++;
+    });
+    jc.lessons.forEach(l => {
+      const cur = lessonOf(c.id, l.date);
+      if(cur && cur.text && cur.text.includes(l.text)) return;
+      setLesson(c.id, l.date, {text:((cur && cur.text ? cur.text + '\n' : '') + l.text), print:/stampa/i.test(l.text) || !!(cur && cur.print), sub:/supplenz/i.test(l.text) || !!(cur && cur.sub)}); R.l++;
+    });
+    jc.tests.forEach(jt => {
+      const T = testsOf(c.id);
+      let t = T.find(x => x.src === jt.src);
+      if(!t && jt.src.endsWith(':main')) t = T.find(x => !x.src && !Object.keys(x.grades || {}).length);
+      if(!t) t = {classId:c.id, n:Math.max(0, ...T.map(x => x.n)) + 1, title:'', date:'', state:TEST_STATES[0], grades:{}};
+      t.src = jt.src; if(jt.title) t.title = jt.title; if(jt.date) t.date = jt.date; if(jt.note) t.note = jt.note;
+      t.state = jt.state || t.state; t.grades = t.grades || {};
+      if(jt.ex){ t.ex = jt.ex; t.pts = t.pts || {}; t.man = t.man || {}; }
+      Object.entries(jt.pts || {}).forEach(([k, p]) => { if(sid(k)) t.pts[sid(k)] = p; });
+      Object.entries(jt.grades || {}).forEach(([k, g]) => {
+        const s = sid(k); if(!s) return; t.grades[s] = String(g);
+        if(t.ex){ const calc = gradeFrom(t.pts[s], t.ex); if(calc == null || Math.abs(calc - g) > 0.001) t.man[s] = true; else delete t.man[s]; }
+      });
+      if(jt.com){ t.com = t.com || {}; Object.entries(jt.com).forEach(([k, v]) => { if(sid(k)) t.com[sid(k)] = v; }); }
+      put('tests', t); R.t++;
+    });
+  });
+  return R;
+}
 
 /* ================= vista: U16 ================= */
 function vU16(){
@@ -979,6 +1257,7 @@ function vSettings(){
       <div class="row"><button class="btn" data-act="sync">Sincronizza ora</button><button class="btn bad" data-act="logout">Esci da questo dispositivo</button></div>
       <p class="small muted">«Esci» cancella anche la copia dei dati su questo dispositivo (i dati restano nel cloud).</p></div>
     ${gcalSettings()}
+    ${schoolSettings()}
     <div class="card" style="margin-top:12px"><h3 style="margin-top:0">Backup</h3>
       <p class="small">Scarica una copia di tutti i dati in un file JSON. Contiene nomi di allievi: conservalo in un posto sicuro.</p>
       <div class="row"><button class="btn" data-act="export">Scarica backup</button><label class="btn">Ripristina da backup<input type="file" accept=".json" data-chg="import" class="hidden"></label></div></div>`;

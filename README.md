@@ -25,3 +25,15 @@ all'utente che ha fatto il login. Sul dispositivo resta una copia per l'uso offl
 
 GitHub Pages: *Settings → Pages → Deploy from a branch → main / (root)*.
 Dopo un aggiornamento di `app.js` o `index.html`, cambia il numero in `sw.js` (`organizer-mo-v1` → `v2`).
+
+## Scuola: import dagli Excel
+
+In *Impostazioni → Scuola → Importa dati scuola* si sceglie un file `organizer-scuola-import.json`
+generato dagli Excel delle classi **sul computer del docente**. Il file non va mai messo in questo
+repository (contiene dati di minorenni): l'app lo legge nel browser e scrive solo nel database protetto.
+L'import si può ripetere: aggiorna gli elementi già importati senza duplicarli.
+
+Funzioni della scuola: «Oggi a scuola» in apertura (dall'orario, senza vacanze e festivi), diario lezioni
+per classe con «da stampare» e «supplenza», registro rapido a sigle (MATERIALE, FIRMA, RITARDO, MAT+, MAT−),
+verifiche a punti con nota calcolata (1 + 5 × percentuale, al quarto, minimo impostabile), scheda allievo
+con contatti dei genitori, note, colloqui e consigli di classe. Orario, vacanze e sigle si cambiano in Impostazioni.
