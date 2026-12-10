@@ -859,6 +859,7 @@ function gcalSettings(){
       <label class="fld"><span>Se nessuna parola corrisponde</span><select data-chg="gcalFb">${AREA_KEYS.map(a => `<option value="${a}" ${(c.fallback || 'scout') === a ? 'selected' : ''}>${esc(AREAS[a].n)}</option>`).join('')}</select></label>` : ''}
     <details class="small" style="margin-top:8px"><summary>Come ottenere l'ID client (una volta sola)</summary><ol>
       <li>Apri <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com?project=organizer-mo" target="_blank" rel="noopener">Google Calendar API</a> nel progetto <b>organizer-mo</b> e premi <i>Abilita</i>.</li>
+      <li>Per la lista «Da fare» abilita anche la <a href="https://console.cloud.google.com/apis/library/tasks.googleapis.com?project=organizer-mo" target="_blank" rel="noopener">Google Tasks API</a>.</li>
       <li><a href="https://console.cloud.google.com/auth/overview?project=organizer-mo" target="_blank" rel="noopener">Schermata di consenso OAuth</a>: tipo <i>Esterno</i>, nome «Organizer MO», la tua email; in <i>Pubblico / Utenti di test</i> aggiungi il tuo indirizzo Gmail.</li>
       <li><a href="https://console.cloud.google.com/auth/clients?project=organizer-mo" target="_blank" rel="noopener">Client</a> → <i>Crea client</i> → <i>Applicazione web</i>; in <i>Origini JavaScript autorizzate</i> metti <code>https://mo-foot.github.io</code>. Copia l'ID client qui sopra.</li></ol></details></div>`;
 }
