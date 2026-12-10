@@ -10,6 +10,7 @@ const AREAS = {
   scuola:   {n:'Scuola', i:'🏫'},
   u16:      {n:'Nazionale U16', i:'🇨🇭'},
   scout:    {n:'Scout ASF', i:'🔭'},
+  u15:      {n:'Partenariato Ticino U15', i:'⚽'},
   cas:      {n:'CAS Formatore digitale', i:'💻'},
   dfa:      {n:'DFA · Pratica professionale', i:'🎓'},
   altro:    {n:'Altro', i:'📌'},
@@ -239,7 +240,7 @@ function openItem(x){
 /* ================= navigazione ================= */
 const ROUTES = [
   ['settimana', '📅', 'Settimana'], ['scadenze', '⚑', 'Scadenze'], null,
-  ['famiglia'], ['scuola'], ['u16'], ['scout'], ['cas'], ['dfa'], null, ['impostazioni', '⚙︎', 'Impostazioni'],
+  ['famiglia'], ['scuola'], ['u16'], ['scout'], ['u15'], ['cas'], ['dfa'], null, ['impostazioni', '⚙︎', 'Impostazioni'],
 ];
 function go(h){ location.hash = '#' + h; }
 window.addEventListener('hashchange', () => render());
@@ -255,7 +256,7 @@ function render(){
   if(!AUTH.uid){ boot(); return; }
   renderNav();
   const [r, a1] = (location.hash.slice(1) || 'settimana').split('/');
-  const V = {settimana:vWeek, scadenze:vDeadlines, famiglia:vFamily, scuola:vSchool, u16:vU16, scout:vScout, cas:vCas, dfa:vDfa, impostazioni:vSettings}[r] || vWeek;
+  const V = {settimana:vWeek, scadenze:vDeadlines, famiglia:vFamily, scuola:vSchool, u16:vU16, scout:vScout, u15:vU15, cas:vCas, dfa:vDfa, impostazioni:vSettings}[r] || vWeek;
   const y = window.scrollY;
   $('#main').innerHTML = V(a1);
   if(render.last === location.hash) window.scrollTo(0, y); else window.scrollTo(0, 0);
@@ -632,6 +633,7 @@ function vU16(){
     <div class="list">${R.map(r => { const past = (r.to || r.from) && (r.to || r.from) < t;
       return `<div class="li ${past ? 'done' : ''}" data-act="editRad" data-id="${r.id}" style="cursor:pointer;border-left:4px solid var(--u16)"><div class="body"><div class="row"><span class="ttl grow">${esc(r.title || 'Raduno')}</span><span class="when">${r.from ? fmtD(r.from) + (r.to && r.to !== r.from ? ' → ' + fmtD(r.to) : '') : 'data da fissare'}${r.from && !past ? ' · ' + relDays(r.from) : ''}</span></div>
         <div class="small muted">${esc(r.place || '')}${r.note ? ' · ' + esc(r.note) : ''}</div></div></div>`; }).join('') || '<p class="muted">Nessun raduno inserito.</p>'}</div>
+    <div class="row"><h2 class="grow">Prossimi impegni</h2>${gcalBtn()}</div>${(gcalEnsure(today(), addD(today(), 56)), withUp(upcoming('u16', 56, x => x.k !== 'rad'), 'Niente nelle prossime 8 settimane.'))}
     <div class="row"><h2 class="grow">Giocatori <span class="muted small">(${P.length})</span></h2><button class="btn sm" data-act="newPl">+ Giocatore</button></div>
     <div class="grid">${P.map(p => { const N = all('pnotes').filter(n => n.playerId === p.id).sort(byDate).reverse();
       return `<div class="card" data-act="pl" data-id="${p.id}" style="cursor:pointer;border-top:4px solid var(--u16)"><div class="row"><b class="grow">${esc(p.name)}</b><span class="small muted">${esc(p.role || '')}</span></div>
@@ -678,8 +680,16 @@ ACT.delPn = d => { del('pnotes', d.id); ACT.pl({id:d.p}); };
 function vScout(){
   return areaHead('scout', 'Le valutazioni stanno in Scout Manager. Qui pianifichi i sabati: apri il sabato e scrivi la partita; salta quelli della pausa invernale.')
     + `<div class="row"><h2 class="grow">Prossime 8 settimane</h2><button class="btn sm" data-act="newEv" data-area="scout">+ Partita</button></div>
-    ${withUp(upcoming('scout', 56), 'Nessuna partita in programma.')}
+    ${(gcalEnsure(today(), addD(today(), 56)), withUp(upcoming('scout', 56), 'Nessuna partita in programma.'))}
     ${dlBlock('scout')}`;
+}
+
+/* ================= vista: Partenariato U15 ================= */
+function vU15(){
+  return areaHead('u15', 'Partenariato Ticino U15. Gli eventi arrivano anche dal calendario Google «Calcio».')
+    + `<div class="row"><h2 class="grow">Prossime 8 settimane</h2>${gcalBtn()}<button class="btn sm" data-act="newEv" data-area="u15">+ Impegno</button></div>
+    ${(gcalEnsure(today(), addD(today(), 56)), withUp(upcoming('u15', 56), 'Niente in programma.'))}
+    ${dlBlock('u15')}`;
 }
 
 /* ================= vista: CAS ================= */
@@ -758,7 +768,12 @@ async function gcalConnect(){
       if(r.error){ GC.err = r.error; toast('Google: ' + r.error); return; }
       GC.tok = r.access_token; GC.exp = Date.now() + (+r.expires_in || 3600) * 1000; GC.err = ''; GC.cache = {};
       try{ sessionStorage.setItem('org.gtok', JSON.stringify({tok:GC.tok, exp:GC.exp})); }catch(e){}
-      if(!c.cals || !c.cals.length){ await gcalList(); const fam = (GC.cals || []).find(x => /famiglia/i.test(x.name)); if(fam){ c.cals = [{id:fam.id, name:fam.name, area:'famiglia'}]; put('meta', c); toast('Collegato il calendario «' + fam.name + '»'); } else { go('impostazioni'); toast('Scegli quali calendari mostrare'); } }
+      if(!c.auto2){
+        await gcalList(); c.cals = c.cals || []; const added = [];
+        [[/famiglia/i, 'famiglia'], [/calcio/i, 'auto']].forEach(([re, area]) => { const k = (GC.cals || []).find(x => re.test(x.name)); if(k && !c.cals.some(x => x.id === k.id)){ c.cals.push({id:k.id, name:k.name, area}); added.push(k.name); } });
+        c.auto2 = true; put('meta', c);
+        if(added.length) toast('Collegati: ' + added.join(', ')); else if(!c.cals.length){ go('impostazioni'); toast('Scegli quali calendari mostrare'); }
+      }
       render();
     },
     error_callback: e => toast('Accesso Google annullato'),
@@ -785,8 +800,18 @@ function gcalEnsure(from, to){
     .catch(e => { delete GC.loading[key]; GC.cache[key] = []; if(e.message !== 'scaduto') toast(e.message); render(); });
 }
 const hm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
+/* calendario «automatico» (es. Calcio): l'ambito si sceglie dalle parole chiave nel titolo e nella descrizione */
+const KW_AREAS = ['u15', 'u16', 'scout'];
+const KW_DEFAULT = {u15:'partenariato, u15, u-15', u16:'u16, u-16, nazionale, raduno, tyt', scout:'scout, scouting, osservazione, visionare'};
+const kwOf = a => String((gcfg().kw || {})[a] ?? KW_DEFAULT[a]).split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+function gcalArea(cal, txt){
+  if(cal.area !== 'auto') return cal.area || 'famiglia';
+  const t = ' ' + String(txt).toLowerCase() + ' ';
+  for(const a of KW_AREAS) if(kwOf(a).some(k => t.includes(k))) return a;
+  return gcfg().fallback || 'scout';
+}
 function gcalMap(e, cal){
-  const o = {k:'g', area:cal.area || 'famiglia', title:e.summary || '(senza titolo)', url:e.htmlLink, where:e.location || '', desc:e.description || '', cal:cal.name, gid:e.id};
+  const o = {k:'g', area:gcalArea(cal, (e.summary || '') + ' ' + (e.description || '')), title:e.summary || '(senza titolo)', url:e.htmlLink, where:e.location || '', desc:e.description || '', cal:cal.name, gid:e.id};
   if(e.start && e.start.dateTime){ const a = new Date(e.start.dateTime), b = new Date(e.end.dateTime); o.from = ymd(a); o.to = ymd(b); o.start = hm(a); o.end = o.to === o.from ? hm(b) : ''; }
   else { o.from = e.start.date; o.to = addD(e.end.date, -1); }
   return o;
@@ -822,13 +847,19 @@ function gcalSettings(){
     <label class="fld"><span>ID client OAuth (finisce con .apps.googleusercontent.com)</span><input data-chg="gcalId" value="${esc(c.clientId)}" placeholder="123…apps.googleusercontent.com"></label>
     ${c.clientId ? `<div class="row"><button class="btn" data-act="gcalConnect">${gcalLive() ? 'Ricollega' : 'Collega Google Calendar'}</button>${gcalLive() ? `<button class="btn" data-act="gcalLoadCals">Scegli calendari</button>` : ''}</div>` : ''}
     ${gcalLive() && GC.cals ? `<div class="list" style="margin-top:10px">${GC.cals.map(k => { const s = sel.get(k.id); return `<div class="li"><input type="checkbox" data-chg="gcalPick" data-id="${esc(k.id)}" data-n="${esc(k.name)}" ${s ? 'checked' : ''}><div class="body">${esc(k.name)}</div>
-      <select style="width:auto" data-chg="gcalArea" data-id="${esc(k.id)}" ${s ? '' : 'disabled'}>${AREA_KEYS.map(a => `<option value="${a}" ${(s ? s.area : 'famiglia') === a ? 'selected' : ''}>${esc(AREAS[a].n)}</option>`).join('')}</select></div>`; }).join('')}</div>`
-      : (c.cals || []).length ? `<p class="small">Calendari mostrati: ${c.cals.map(x => `<b>${esc(x.name)}</b> (${esc(AREAS[x.area] ? AREAS[x.area].n : x.area)})`).join(', ')}</p>` : ''}
+      <select style="width:auto" data-chg="gcalArea" data-id="${esc(k.id)}" ${s ? '' : 'disabled'}><option value="auto" ${s && s.area === 'auto' ? 'selected' : ''}>⚽ Calcio: automatico</option>${AREA_KEYS.map(a => `<option value="${a}" ${(s ? s.area : 'famiglia') === a ? 'selected' : ''}>${esc(AREAS[a].n)}</option>`).join('')}</select></div>`; }).join('')}</div>`
+      : (c.cals || []).length ? `<p class="small">Calendari mostrati: ${c.cals.map(x => `<b>${esc(x.name)}</b> (${esc(x.area === 'auto' ? 'automatico' : AREAS[x.area] ? AREAS[x.area].n : x.area)})`).join(', ')}</p>` : ''}
+    ${(c.cals || []).some(x => x.area === 'auto') ? `<h3>Smistamento automatico (calendario Calcio)</h3>
+      <p class="small muted">Parole separate da virgola, cercate nel titolo e nella descrizione dell'evento. Vince il primo ambito che corrisponde, nell'ordine qui sotto.</p>
+      ${KW_AREAS.map(a => `<label class="fld"><span>${esc(AREAS[a].n)}</span><input data-chg="gcalKw" data-a="${a}" value="${esc(kwOf(a).join(', '))}"></label>`).join('')}
+      <label class="fld"><span>Se nessuna parola corrisponde</span><select data-chg="gcalFb">${AREA_KEYS.map(a => `<option value="${a}" ${(c.fallback || 'scout') === a ? 'selected' : ''}>${esc(AREAS[a].n)}</option>`).join('')}</select></label>` : ''}
     <details class="small" style="margin-top:8px"><summary>Come ottenere l'ID client (una volta sola)</summary><ol>
       <li>Apri <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com?project=organizer-mo" target="_blank" rel="noopener">Google Calendar API</a> nel progetto <b>organizer-mo</b> e premi <i>Abilita</i>.</li>
       <li><a href="https://console.cloud.google.com/auth/overview?project=organizer-mo" target="_blank" rel="noopener">Schermata di consenso OAuth</a>: tipo <i>Esterno</i>, nome «Organizer MO», la tua email; in <i>Pubblico / Utenti di test</i> aggiungi il tuo indirizzo Gmail.</li>
       <li><a href="https://console.cloud.google.com/auth/clients?project=organizer-mo" target="_blank" rel="noopener">Client</a> → <i>Crea client</i> → <i>Applicazione web</i>; in <i>Origini JavaScript autorizzate</i> metti <code>https://mo-foot.github.io</code>. Copia l'ID client qui sopra.</li></ol></details></div>`;
 }
+ACT.gcalKw = (d, el) => { const c = gcfg(); c.kw = Object.assign({}, c.kw, {[d.a]:el.value}); put('meta', c); GC.cache = {}; toast('Salvato'); render(); };
+ACT.gcalFb = (d, el) => { const c = gcfg(); c.fallback = el.value; put('meta', c); GC.cache = {}; render(); };
 ACT.gcalId = (d, el) => { const c = gcfg(); c.clientId = el.value.trim(); put('meta', c); render(); };
 ACT.gcalLoadCals = async () => { await gcalList(); render(); };
 ACT.gcalPick = (d, el) => { const c = gcfg(); c.cals = (c.cals || []).filter(x => x.id !== d.id); if(el.checked) c.cals.push({id:d.id, name:d.n, area:'famiglia'}); put('meta', c); GC.cache = {}; render(); };
