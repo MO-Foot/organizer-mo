@@ -1135,7 +1135,7 @@ ACT.delLog = d => { if(confirm('Eliminare l\'incontro?')){ del('dfalog', d.id); 
    (non va nel database) e dura un'ora; poi basta un clic su «Google» per rinnovarlo.
    Nel database si salvano solo l'ID client OAuth e quali calendari mostrare (meta/gcal). */
 const GC = {tok:null, exp:0, cache:{}, loading:{}, cals:null, err:''};
-try{ const t = JSON.parse(sessionStorage.getItem('org.gtok')); if(t && t.exp > Date.now()){ GC.tok = t.tok; GC.exp = t.exp; GC.tasksOk = !!t.tasks; } }catch(e){}
+try{ const t = JSON.parse(sessionStorage.getItem('org.gtok')); if(t && t.exp > Date.now()){ GC.tok = t.tok; GC.exp = t.exp; GC.tasksOk = !!t.tasks; GC.writeOk = !!t.write; } }catch(e){}
 const gcfg = () => D.meta.gcal || {id:'gcal', clientId:'', cals:[]};
 const gcalLive = () => GC.tok && Date.now() < GC.exp - 30000;
 function gsiLoad(){
@@ -1146,12 +1146,12 @@ async function gcalConnect(){
   const c = gcfg();
   if(!c.clientId){ go('impostazioni'); toast('Prima inserisci l\'ID client Google'); return; }
   try{ await gsiLoad(); }catch(e){ toast(e.message); return; }
-  const tc = google.accounts.oauth2.initTokenClient({client_id:c.clientId, scope:'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/tasks', prompt:'',
+  const tc = google.accounts.oauth2.initTokenClient({client_id:c.clientId, scope:'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks', prompt:'',
     callback: async r => {
       if(r.error){ GC.err = r.error; toast('Google: ' + r.error); return; }
       GC.tok = r.access_token; GC.exp = Date.now() + (+r.expires_in || 3600) * 1000; GC.err = ''; GC.cache = {};
-      GC.tasksOk = /auth\/tasks/.test(r.scope || ''); GT.list = null;
-      try{ sessionStorage.setItem('org.gtok', JSON.stringify({tok:GC.tok, exp:GC.exp, tasks:GC.tasksOk})); }catch(e){}
+      GC.tasksOk = /auth\/tasks/.test(r.scope || ''); GC.writeOk = /auth\/calendar\.events(\s|$)|auth\/calendar(\s|$)/.test(r.scope || ''); GT.list = null;
+      try{ sessionStorage.setItem('org.gtok', JSON.stringify({tok:GC.tok, exp:GC.exp, tasks:GC.tasksOk, write:GC.writeOk})); }catch(e){}
       if(!c.auto3){
         await gcalList(); c.cals = c.cals || []; const added = [];
         [[/famiglia/i, 'famiglia'], [/calcio/i, 'auto'], [/scuola/i, 'scuola']].forEach(([re, area]) => { const k = (GC.cals || []).find(x => re.test(x.name)); if(k && !c.cals.some(x => x.id === k.id)){ c.cals.push({id:k.id, name:k.name, area}); added.push(k.name); } });
@@ -1313,6 +1313,27 @@ const GUESS = [
 function guessArea(t){ for(const [a, re] of GUESS) if(re.test(t)) return a; return 'altro'; }
 /* «+ Nuovo»: un solo modulo per tutto. Senza orario → «da fare»; con orario → impegno nella Settimana.
    preset: {area, date, who}; link: {classId, studentId} (aperto da una classe o da un allievo) */
+/* in quale calendario Google mettere un impegno di questo ambito (se c'è un calendario collegato adatto) */
+function gcalTarget(area){
+  const C = gcfg().cals || [];
+  const calcio = ['u16', 'u15', 'scout'].includes(area);
+  const k = C.find(x => x.area === area) || (calcio ? C.find(x => x.area === 'auto' || /calcio/i.test(x.name)) : null);
+  return k ? k.id : '';
+}
+async function gcalCreate(calId, ev){
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Zurich';
+  const end = ev.end || hm(new Date(parseD(ev.date).setHours(+ev.start.slice(0, 2) + 1, +ev.start.slice(3, 5))));
+  const endDate = ev.end || +ev.start.slice(0, 2) < 23 ? ev.date : addD(ev.date, 1);
+  const body = {summary:ev.title, description:ev.note || '', start:{dateTime:ev.date + 'T' + ev.start + ':00', timeZone:tz}, end:{dateTime:endDate + 'T' + end + ':00', timeZone:tz}};
+  if(ev.recur === 'weekly') body.recurrence = ['RRULE:FREQ=WEEKLY'];
+  const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events`, {method:'POST', headers:{Authorization:'Bearer ' + GC.tok, 'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  if(r.status === 401){ GC.tok = null; throw new Error('accesso Google scaduto'); }
+  if(r.status === 403){ GC.writeOk = false; throw new Error('Google non permette di scrivere: ricollega Google'); }
+  if(!r.ok) throw new Error('Google ' + r.status);
+  GC.cache = {};
+  return r.json();
+}
+
 /* data scritta nel testo: «oggi», «domani», «lunedì», «settimana prossima», «15.12», «15/12» */
 function parseWhen(txt){
   const t = today(), n = nrm(txt);
@@ -1343,25 +1364,39 @@ function quickAdd(text, link, preset){
     <div class="chips" id="qa-date">${quick.map(([d, n]) => `<span class="chip" data-act="qaDate" data-d="${d}">${n}</span>`).join('')}<input type="date" name="date" value="${esc(preset.date || '')}" style="width:auto;padding:3px 8px"></div>
     <div class="row small" style="margin-top:8px">Ora <input type="time" name="start" style="width:auto;padding:3px 8px"> – <input type="time" name="end" style="width:auto;padding:3px 8px">
       <label class="row hidden" id="qa-rec"><input type="checkbox" name="weekly"> ogni settimana</label></div>
+    <label class="fld hidden" id="qa-gc" style="margin-top:8px"><span>Salva in</span><select name="gcal"></select></label>
     <p class="small muted" id="qa-kind"></p>
     <div class="row"><button type="button" class="btn sm ghost" data-act="qaMore">Più dettagli…</button><span class="grow"></span><button type="button" class="btn" data-act="close">Annulla</button><button class="btn pri">Salva</button></div></form>`, fd => {
     const title = fd.title.trim().replace(/\s+/g, ' '), area = fd.classId ? 'scuola' : fd.area, ln = {classId:fd.classId || '', studentId:fd.studentId || ''};
     if(fd.start){
       if(fd.end && fd.end <= fd.start){ toast('L\'orario di fine è prima dell\'inizio'); return false; }
-      put('events', Object.assign({title, area, date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', skip:[], who:preset.who || '', note:''}, ln)); toast('Impegno aggiunto alla Settimana');
+      const ev = Object.assign({title, area, date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', skip:[], who:preset.who || '', note:''}, ln);
+      if(fd.gcal && gcalLive() && GC.writeOk){
+        const k = (gcfg().cals || []).find(x => x.id === fd.gcal);
+        gcalCreate(fd.gcal, ev).then(() => { toast('Aggiunto a Google Calendar «' + (k ? k.name : '') + '»'); render(); })
+          .catch(e => { put('events', ev); toast(e.message + ': salvato solo nell\'organizer'); render(); });
+        toast('Invio a Google Calendar…');
+      } else { put('events', ev); toast('Impegno aggiunto alla Settimana'); }
     } else {
       put('deadlines', Object.assign({title, area, date:fd.date, note:'', done:false, check:[]}, ln));
       if(UI.dlArea && UI.dlArea !== area){ UI.dlArea = ''; saveUI(); }
       toast(fd.date ? `Aggiunto ai «Da fare» per ${fmtD(fd.date)}` : 'Aggiunto ai «Da fare» (senza data)');
     }
   });
-  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = fixed, dateManual = !!preset.date;
+  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = fixed, dateManual = !!preset.date, gcTouched = false;
+  f.gcal.addEventListener('change', () => { gcTouched = true; });
   const setLink = l => { f.classId.value = l.classId || ''; $('#qa-stu').innerHTML = stuOpts(f.classId.value, l.studentId || ''); };
   const paint = () => {
     const a = f.area.value; $$('#qa-area .chip').forEach(c => c.classList.toggle('off', c.dataset.a !== a));
     $$('#qa-date .chip').forEach(c => c.classList.toggle('off', c.dataset.d !== f.date.value));
     $('#qa-sub').classList.toggle('hidden', a !== 'scuola');
     $('#qa-rec').classList.toggle('hidden', !f.start.value);
+    const C = gcfg().cals || [], gcBox = $('#qa-gc');
+    gcBox.classList.toggle('hidden', !f.start.value || !C.length);
+    if(f.start.value && C.length){
+      const ok = gcalLive() && GC.writeOk, want = gcTouched ? f.gcal.value : (ok ? gcalTarget(f.area.value) : '');
+      f.gcal.innerHTML = `<option value="">Solo nell'organizer</option>` + C.map(k => `<option value="${esc(k.id)}" ${ok ? '' : 'disabled'} ${k.id === want ? 'selected' : ''}>Google Calendar · ${esc(k.name)}${ok ? '' : ' (premi «Ricollega» in Impostazioni)'}</option>`).join('');
+    }
     $('#qa-kind').textContent = f.start.value ? `Con l'orario diventa un impegno nella Settimana${f.date.value ? '' : ' (oggi)'}.` : 'Senza orario finisce nei «Da fare». Ambito e classe si scelgono da soli da quello che scrivi: toccali per cambiarli. Invio per salvare.';
   };
   const auto = () => {
