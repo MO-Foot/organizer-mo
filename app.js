@@ -511,12 +511,16 @@ function vDeadlines(){
     .forEach(e => { const x = Object.assign({}, e, {isEv:true}); (diffD(t, e.date) <= 14 ? g.two : g.later).push(x); });
   ['two', 'later'].forEach(k => g[k].sort((a, b) => a.date.localeCompare(b.date) || (a.start || '').localeCompare(b.start || '')));
   const done = all('deadlines').filter(x => x.done && (!UI.dlArea || x.area === UI.dlArea)).sort(byDate).reverse();
-  const sec = (h, arr) => arr.length ? `<h2>${h} <span class="muted small">(${arr.length})</span></h2><div class="list">${arr.map(x => x.isEv ? evTodo(x) : dlItem(x)).join('')}</div>` : '';
+  const one = x => x.isEv ? evTodo(x) : dlItem(x);
+  /* separatore per giorno (Mo: «capire dove finisce un giorno e comincia l'altro») */
+  const dayHead = d => { const n = diffD(t, d), dd = parseD(d); return `<div class="daysep"><b>${n === 0 ? 'Oggi · ' : n === 1 ? 'Domani · ' : ''}${WDL[wdIdx(d)]} ${dd.getDate()} ${MESI[dd.getMonth()]}</b>${n > 1 ? ` <span class="muted">tra ${n} giorni</span>` : n < 0 ? ` <span class="muted">${-n} ${n === -1 ? 'giorno' : 'giorni'} fa</span>` : ''}</div>`; };
+  const byDay = arr => { let last = null; return arr.map(x => { const h = x.date !== last ? dayHead(x.date) : ''; last = x.date; return h + one(x); }).join(''); };
+  const sec = (h, arr, days) => arr.length ? `<h2>${h} <span class="muted small">(${arr.length})</span></h2><div class="list">${days ? byDay(arr) : arr.map(one).join('')}</div>` : '';
   return `<div class="row"><h1 class="grow">Da fare e scadenze</h1><button class="btn pri" data-act="quick" data-area="${UI.dlArea || ''}">+ Nuovo</button></div>
     <div class="chips" style="margin:8px 0"><span class="chip ${UI.dlArea ? 'off' : ''}" data-act="dlArea" data-a="">Tutte</span>${AREA_KEYS.map(k => `<span class="chip ${UI.dlArea === k ? '' : 'off'}" data-act="dlArea" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
     <input type="search" id="dlq" placeholder="🔍 Cerca in da fare, impegni e Google Calendar…" style="margin-bottom:6px" autocomplete="off">
     <div id="dlres" class="hidden"></div><div id="dlmain">
-    ${gtasksBlock()}${sec('In ritardo', g.late)}${sec('Prossimi 14 giorni', g.two)}${sec('Senza data', g.none)}${sec('Più avanti', g.later)}
+    ${gtasksBlock()}${sec('In ritardo', g.late, true)}${sec('Prossimi 14 giorni', g.two, true)}${sec('Senza data', g.none)}${sec('Più avanti', g.later)}
     ${!list.length ? '<p class="muted">Niente in sospeso. 🎉</p>' : ''}
     ${done.length ? `<details style="margin-top:14px"><summary class="muted">Fatte (${done.length})</summary><div class="list" style="margin-top:6px">${done.map(dlItem).join('')}</div></details>` : ''}</div>`;
 }
