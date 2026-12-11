@@ -1520,11 +1520,13 @@ function bootCapture(){
 }
 
 /* ================= impostazioni ================= */
+function showVersion(){ if(window.caches) caches.keys().then(k => { const e = $('#appver'); if(e) e.textContent = (k.find(x => x.startsWith('organizer-mo-')) || 'senza cache').replace('organizer-mo-', ''); }); }
 function vSettings(){
+  setTimeout(showVersion, 0);
   const n = COLLS.reduce((a, c) => a + all(c).length, 0);
   return `<h1>Impostazioni</h1>
     <div class="card"><h3 style="margin-top:0">Account</h3><p>Collegato come <b>${esc(AUTH.email)}</b>. Stato: ${syncText()}</p>
-      <p class="small muted">Database: ${esc(dbURL())}<br>${n} elementi salvati.</p>
+      <p class="small muted">Database: ${esc(dbURL())}<br>${n} elementi salvati. Versione dell'app: <b id="appver">…</b>.</p>
       <details class="small"><summary>Diagnostica</summary>
         <p>Modifiche non ancora inviate al cloud: <b>${Object.keys(PEND).length}</b>${SYNC.err ? ` · ultimo errore: <span class="late">${esc(SYNC.err)}</span>` : ''}</p>
         <p>Ultimi da fare creati o modificati su questo dispositivo:</p>
@@ -1595,4 +1597,9 @@ function boot(){
 }
 boot();
 if(AUTH.uid && CFG.apiKey){ flush().then(() => pull()).then(ok => { if(ok){ if(!D.meta.seed) seed(); seedUpdates(); render(); } }); }
-if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+/* service worker: quando ne arriva uno nuovo la pagina si ricarica da sola una volta, così hai subito l'ultima versione */
+if('serviceWorker' in navigator && location.protocol === 'https:'){
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if(hadSW && !sessionStorage.getItem('org.swr')){ sessionStorage.setItem('org.swr', '1'); location.reload(); } });
+  navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible') r.update(); }); }).catch(() => {});
+}
