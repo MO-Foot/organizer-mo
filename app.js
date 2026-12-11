@@ -1232,13 +1232,15 @@ function gsiLoad(){
   if(window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
   return gsiLoad.p || (gsiLoad.p = new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.onload = ok; sc.onerror = () => { gsiLoad.p = null; ko(new Error('Google non raggiungibile')); }; document.head.appendChild(sc); }));
 }
-async function gcalConnect(){
+/* restituisce una promessa: true se l'accesso è riuscito */
+function gcalConnect(){ return new Promise(done => gcalConnect0(done)); }
+async function gcalConnect0(done){
   const c = gcfg();
-  if(!c.clientId){ go('impostazioni'); toast('Prima inserisci l\'ID client Google'); return; }
-  try{ await gsiLoad(); }catch(e){ toast(e.message); return; }
+  if(!c.clientId){ go('impostazioni'); toast('Prima inserisci l\'ID client Google'); return done(false); }
+  try{ await gsiLoad(); }catch(e){ toast(e.message); return done(false); }
   const tc = google.accounts.oauth2.initTokenClient({client_id:c.clientId, scope:'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks', prompt:'',
     callback: async r => {
-      if(r.error){ GC.err = r.error; toast('Google: ' + r.error); return; }
+      if(r.error){ GC.err = r.error; toast('Google: ' + r.error); return done(false); }
       GC.tok = r.access_token; GC.exp = Date.now() + (+r.expires_in || 3600) * 1000; GC.err = ''; GC.cache = {};
       GC.tasksOk = /auth\/tasks/.test(r.scope || ''); GC.writeOk = /auth\/calendar\.events(\s|$)|auth\/calendar(\s|$)/.test(r.scope || ''); GT.list = null;
       try{ sessionStorage.setItem('org.gtok', JSON.stringify({tok:GC.tok, exp:GC.exp, tasks:GC.tasksOk, write:GC.writeOk})); }catch(e){}
@@ -1248,9 +1250,9 @@ async function gcalConnect(){
         c.auto2 = c.auto3 = true; put('meta', c);
         if(added.length) toast('Collegati: ' + added.join(', ')); else if(!c.cals.length){ go('impostazioni'); toast('Scegli quali calendari mostrare'); }
       }
-      render();
+      done(true); render();
     },
-    error_callback: e => toast('Accesso Google annullato'),
+    error_callback: e => { toast('Accesso Google annullato'); done(false); },
   });
   tc.requestAccessToken();
 }
@@ -1411,6 +1413,19 @@ function gcalTarget(area){
   const k = C.find(x => x.area === area) || (calcio ? C.find(x => x.area === 'auto' || /calcio/i.test(x.name)) : null);
   return k ? k.id : '';
 }
+/* manda a Google; se l'accesso è scaduto apre il collegamento al volo e riprova una volta */
+async function gcalSend(calId, ev, name){
+  const fail = e => { toast((e && e.message ? e.message : 'Google non collegato') + ': salvato solo nell\'organizer'); render(); };
+  try{
+    if(!(gcalLive() && GC.writeOk)){ toast('Collego Google…'); if(!(await gcalConnect()) || !GC.writeOk) return fail(new Error('Google non collegato')); }
+    toast('Invio a Google Calendar…');
+    let g;
+    try{ g = await gcalCreate(calId, ev); }
+    catch(e){ if(GC.tok) throw e; if(!(await gcalConnect())) throw e; g = await gcalCreate(calId, ev); }
+    if(g && g.id){ ev.gid = g.id; put('events', ev); }
+    toast('Impegno salvato nella Settimana e in Google Calendar «' + name + '»'); render();
+  }catch(e){ fail(e); }
+}
 async function gcalCreate(calId, ev){
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Zurich';
   const end = ev.end || hm(new Date(parseD(ev.date).setHours(+ev.start.slice(0, 2) + 1, +ev.start.slice(3, 5))));
@@ -1463,13 +1478,11 @@ function quickAdd(text, link, preset){
     if(fd.start){
       if(fd.end && fd.end <= fd.start){ toast('L\'orario di fine è prima dell\'inizio'); return false; }
       const ev = Object.assign({title, area, date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', skip:[], who:preset.who || '', note:''}, ln);
-      if(fd.gcal && gcalLive() && GC.writeOk){
+      if(fd.gcal){
         const k = (gcfg().cals || []).find(x => x.id === fd.gcal);
         /* lo salvo SEMPRE anche nell'organizer (così lo vedi subito); il doppione che arriva da Google viene nascosto */
         ev.gcal = fd.gcal; put('events', ev);
-        gcalCreate(fd.gcal, ev).then(g => { if(g && g.id){ ev.gid = g.id; put('events', ev); } toast('Impegno salvato nella Settimana e in Google Calendar «' + (k ? k.name : '') + '»'); render(); })
-          .catch(e => { toast(e.message + ': salvato solo nell\'organizer'); render(); });
-        toast('Invio a Google Calendar…');
+        gcalSend(fd.gcal, ev, k ? k.name : '');
       } else { put('events', ev); toast('Impegno aggiunto alla Settimana'); }
     } else {
       const x = put('deadlines', Object.assign({title, area, date:fd.date, note:'', done:false, check:[]}, ln));
@@ -1493,8 +1506,8 @@ function quickAdd(text, link, preset){
     const C = gcfg().cals || [], gcBox = $('#qa-gc');
     gcBox.classList.toggle('hidden', !f.start.value || !C.length);
     if(f.start.value && C.length){
-      const ok = gcalLive() && GC.writeOk, want = gcTouched ? f.gcal.value : (ok ? gcalTarget(f.area.value) : '');
-      f.gcal.innerHTML = `<option value="">Solo nell'organizer</option>` + C.map(k => `<option value="${esc(k.id)}" ${ok ? '' : 'disabled'} ${k.id === want ? 'selected' : ''}>Google Calendar · ${esc(k.name)}${ok ? '' : ' (premi «Ricollega» in Impostazioni)'}</option>`).join('');
+      const ok = gcalLive() && GC.writeOk, want = gcTouched ? f.gcal.value : gcalTarget(f.area.value);
+      f.gcal.innerHTML = `<option value="">Solo nell'organizer</option>` + C.map(k => `<option value="${esc(k.id)}" ${k.id === want ? 'selected' : ''}>Google Calendar · ${esc(k.name)}${ok ? '' : ' (si ricollega da solo)'}</option>`).join('');
     }
     /* l'ora non si mette mai da sola: si apre con «+ ora» o con il suggerimento della lezione */
     $('#qa-tbox').classList.toggle('hidden', !f.start.value && !timeOpen);
