@@ -1305,8 +1305,8 @@ const GUESS = [
   ['cas', /\b(cas|suffp|moodle|modulo [ab]|tutorial|artefatto|filippo|cristina)\b/i],
   ['u15', /\b(u-?15|partenariato)\b/i],
   ['u16', /\b(u-?16|nazionale|raduno|tyt|coachingeleven)\b/i],
-  ['scout', /\b(scout\w*|osservazione|scout manager)\b/i],
-  ['scuola', /\b(sm|scuola media|scuola|collegio docenti|plenum)\b/i],
+  ['scout', /\b(scout\w*|osservazion\w*|partit[ae]|match|highlights?|week-?end|gol|super league|challenge league|u-?1[78]|u-?21|fc \w+)\b/i],
+  ['scuola', /\b(sm|scuola media|scuola|collegio docenti|plenum|prim[ae]|second[ae]|terz[ae]|quart[ae]|lezion[ei]|schede?|compiti|interrogazion[ei]|biom[ia]|programma)\b/i],
   ['scuola', new RegExp('\\b(' + CLASSES.join('|') + '|sostegno|docente di sostegno|verific\\w*|allievo|allieva|allievi|classe|consiglio di classe|giudiz\\w*|genitori|direzione|sede)\\b', 'i')],
   ['famiglia', /\b(valentina|gloria|giulia|bimbe|famiglia|casa|nonn[aio]|zi[aoe]|cpl|compleanno|dentista|igienista|pediatra|medico|dottore|ortodontista)\b/i],
 ];
@@ -1355,7 +1355,7 @@ function quickAdd(text, link, preset){
       toast(fd.date ? `Aggiunto ai «Da fare» per ${fmtD(fd.date)}` : 'Aggiunto ai «Da fare» (senza data)');
     }
   });
-  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = !!preset.area || fixed, dateManual = !!preset.date;
+  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = fixed, dateManual = !!preset.date;
   const setLink = l => { f.classId.value = l.classId || ''; $('#qa-stu').innerHTML = stuOpts(f.classId.value, l.studentId || ''); };
   const paint = () => {
     const a = f.area.value; $$('#qa-area .chip').forEach(c => c.classList.toggle('off', c.dataset.a !== a));
@@ -1368,7 +1368,7 @@ function quickAdd(text, link, preset){
     if(!fixed && ta.value.trim()){ const l = linkGuess(ta.value); if(l.classId) setLink(l); }
     if(!dateManual){ f.date.value = parseWhen(ta.value); paint(); }
     if(f.classId.value){ f.area.value = 'scuola'; paint(); return; }
-    if(!manual){ f.area.value = guessArea(ta.value); paint(); }
+    if(!manual){ const g = guessArea(ta.value); f.area.value = g !== 'altro' ? g : (preset.area && AREAS[preset.area] ? preset.area : 'altro'); paint(); }
   };
   setLink(link);
   ta.addEventListener('input', auto); f.date.addEventListener('change', () => { dateManual = true; paint(); }); f.start.addEventListener('input', paint);
