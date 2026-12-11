@@ -157,9 +157,10 @@ async function flush(){
   try{
     await api('PATCH', '', body);
     keys.forEach(k => { const [c, id] = k.split('/'); const v = D[c] && D[c][id] ? JSON.stringify(D[c][id]) : null; if(v === sent[k]) delete PEND[k]; });
-    saveLocal(); setSync('ok');
+    saveLocal(); SYNC.err = ''; setSync('ok');
   }catch(e){
     if(e.auth){ SYNC.busy = false; reauth(); return; }
+    SYNC.err = e.message;
     if(e.denied) setSync('denied'); else setSync('offline');
     clearTimeout(SYNC.t); SYNC.t = setTimeout(flush, 15000);
   }finally{ SYNC.busy = false; if(Object.keys(PEND).length && SYNC.state === 'ok') queueFlush(); }
@@ -287,6 +288,7 @@ function render(){
   $('#main').innerHTML = V(a1);
   if(render.last === location.hash) window.scrollTo(0, y); else window.scrollTo(0, 0);
   render.last = location.hash;
+  const fl = $('.li.flash'); if(fl){ fl.scrollIntoView({block:'center', behavior:'smooth'}); clearTimeout(render.ft); render.ft = setTimeout(() => { FLASH = ''; }, 4000); }
 }
 /* clic delegati: data-act="nome" data-id="…" */
 const ACT = {};
@@ -396,7 +398,7 @@ ACT.editDl = d => editDeadline(D.deadlines[d.id]);
 
 function dlItem(x){
   const nOk = (x.check || []).filter(c => c.ok).length, n = (x.check || []).length;
-  return `<div class="li ${x.done ? 'done' : ''}" style="border-left:4px solid ${areaVar(x.area)}">
+  return `<div class="li ${x.done ? 'done' : ''} ${FLASH === x.id ? 'flash' : ''}" style="border-left:4px solid ${areaVar(x.area)}">
     <input type="checkbox" data-chg="dlDone" data-id="${x.id}" ${x.done ? 'checked' : ''} title="Fatto">
     <div class="body"><div class="row"><span class="ttl grow" data-act="editDl" data-id="${x.id}" style="cursor:pointer">${esc(x.title)}</span>
       ${x.date ? `<span class="when">${fmtD(x.date)} · ${x.done ? '' : relDays(x.date)}</span>` : '<span class="when muted">senza data</span>'}</div>
@@ -1384,6 +1386,7 @@ const GUESS = [
   ['famiglia', /\b(valentina|gloria|giulia|bimbe|famiglia|casa|nonn[aio]|zi[aoe]|cpl|compleanno|dentista|igienista|pediatra|medico|dottore|ortodontista)\b/i],
 ];
 function guessArea(t){ for(const [a, re] of GUESS) if(re.test(t)) return a; return 'altro'; }
+let FLASH = '';   /* id del da fare appena creato: la lista ci scorre sopra e lo evidenzia */
 /* «+ Nuovo»: un solo modulo per tutto. Senza orario → «da fare»; con orario → impegno nella Settimana.
    preset: {area, date, who}; link: {classId, studentId} (aperto da una classe o da un allievo) */
 /* in quale calendario Google mettere un impegno di questo ambito (se c'è un calendario collegato adatto) */
@@ -1451,9 +1454,14 @@ function quickAdd(text, link, preset){
         toast('Invio a Google Calendar…');
       } else { put('events', ev); toast('Impegno aggiunto alla Settimana'); }
     } else {
-      put('deadlines', Object.assign({title, area, date:fd.date, note:'', done:false, check:[]}, ln));
+      const x = put('deadlines', Object.assign({title, area, date:fd.date, note:'', done:false, check:[]}, ln));
       if(UI.dlArea && UI.dlArea !== area){ UI.dlArea = ''; saveUI(); }
-      toast(fd.date ? `Aggiunto ai «Da fare» per ${fmtD(fd.date)}` : 'Aggiunto ai «Da fare» (senza data)');
+      const n = fd.date ? diffD(t, fd.date) : null;
+      const sec = !fd.date ? 'Senza data' : n < 0 ? 'In ritardo' : n <= 14 ? 'Prossimi 14 giorni' : 'Più avanti';
+      FLASH = x.id;
+      const here = location.hash.slice(1).split('/')[0];
+      if(here !== 'scadenze' && !(here === 'scuola' && ln.classId)) go('scadenze');
+      toast(`Aggiunto ai «Da fare» · ${sec}${fd.date ? ' · ' + fmtD(fd.date) : ''}`);
     }
   });
   const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = fixed, dateManual = !!preset.date, gcTouched = false;
@@ -1517,6 +1525,10 @@ function vSettings(){
   return `<h1>Impostazioni</h1>
     <div class="card"><h3 style="margin-top:0">Account</h3><p>Collegato come <b>${esc(AUTH.email)}</b>. Stato: ${syncText()}</p>
       <p class="small muted">Database: ${esc(dbURL())}<br>${n} elementi salvati.</p>
+      <details class="small"><summary>Diagnostica</summary>
+        <p>Modifiche non ancora inviate al cloud: <b>${Object.keys(PEND).length}</b>${SYNC.err ? ` · ultimo errore: <span class="late">${esc(SYNC.err)}</span>` : ''}</p>
+        <p>Ultimi da fare creati o modificati su questo dispositivo:</p>
+        <ol>${all('deadlines').sort((a, b) => (b.upd || 0) - (a.upd || 0)).slice(0, 8).map(x => `<li>${esc(x.title.slice(0, 70))} <span class="muted">· ${x.done ? 'fatto' : x.date ? fmtD(x.date) : 'senza data'} · ${esc((AREAS[x.area] || AREAS.altro).n)}${x.classId && D.classes[x.classId] ? ' · ' + esc(D.classes[x.classId].name) : ''} · ${new Date(x.upd || 0).toLocaleString('it-CH')}${PEND['deadlines/' + x.id] ? ' · <b class="soon">non ancora nel cloud</b>' : ''}</span></li>`).join('')}</ol></details>
       <div class="row"><button class="btn" data-act="sync">Sincronizza ora</button><button class="btn bad" data-act="logout">Esci da questo dispositivo</button></div>
       <p class="small muted">«Esci» cancella anche la copia dei dati su questo dispositivo (i dati restano nel cloud).</p></div>
     ${gcalSettings()}
