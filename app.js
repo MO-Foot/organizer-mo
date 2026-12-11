@@ -394,7 +394,7 @@ function dlItem(x){
     <input type="checkbox" data-chg="dlDone" data-id="${x.id}" ${x.done ? 'checked' : ''} title="Fatto">
     <div class="body"><div class="row"><span class="ttl grow" data-act="editDl" data-id="${x.id}" style="cursor:pointer">${esc(x.title)}</span>
       ${x.date ? `<span class="when">${fmtD(x.date)} · ${x.done ? '' : relDays(x.date)}</span>` : '<span class="when muted">senza data</span>'}</div>
-      <div class="row small">${tagA(x.area)}${dlLink(x)}${x.time ? ` <span class="muted">ore ${esc(x.time)}</span>` : ''}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">apri link ↗</a>` : ''}${n ? ` <span class="muted">${nOk}/${n} passi</span>` : ''}</div>
+      <div class="row small">${tagA(x.area)}${x.src === 'excel' ? ' <span class="muted" title="Arriva dalla lista «da fare» del tuo file Excel della scuola">da Excel</span>' : ''}${dlLink(x)}${x.time ? ` <span class="muted">ore ${esc(x.time)}</span>` : ''}${x.url ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener">apri link ↗</a>` : ''}${n ? ` <span class="muted">${nOk}/${n} passi</span>` : ''}</div>
       ${x.note ? `<div class="small muted" style="margin-top:3px;white-space:pre-wrap">${esc(x.note)}</div>` : ''}
       ${n && !x.done ? `<ul class="check">${x.check.map((c, i) => `<li class="${c.ok ? 'ok' : ''}"><input type="checkbox" data-chg="dlCheck" data-id="${x.id}" data-i="${i}" ${c.ok ? 'checked' : ''}><span>${esc(c.t)}</span></li>`).join('')}</ul><div class="bar" style="--c:${areaVar(x.area)}"><i style="width:${Math.round(nOk / n * 100)}%"></i></div>` : ''}
     </div></div>`;
@@ -982,7 +982,13 @@ function importSchool(j){
     if(j.me) sc.me = j.me;
     put('meta', sc);
   }
-  (j.todos || []).forEach(t => { if(!all('deadlines').some(x => x.title === t)) put('deadlines', {title:t, area:'scuola', date:'', done:false, check:[]}); });
+  /* le cose da fare del file Excel si importano una volta sola: se le cancelli o le segni fatte, un nuovo import non le rimette */
+  if((j.todos || []).length){
+    const sc = Object.assign({id:'school'}, D.meta.school || {}), seen = new Set(sc.todoSeen || []);
+    all('deadlines').filter(x => x.src === 'excel' || (x.area === 'scuola' && !x.date && (j.todos || []).includes(x.title))).forEach(x => seen.add(x.title));
+    (j.todos || []).forEach(t => { if(seen.has(t)) return; put('deadlines', {title:t, area:guessArea(t) !== 'altro' ? guessArea(t) : 'scuola', date:'', done:false, check:[], src:'excel'}); seen.add(t); });
+    sc.todoSeen = [...seen]; put('meta', sc);
+  }
   j.classes.forEach(jc => {
     let c = clsByName(jc.name);
     if(!c){ c = put('classes', {name:jc.name, ord:clsList().length}); for(let k = 1; k <= 4; k++) put('tests', {classId:c.id, n:k, title:'', date:'', state:TEST_STATES[0], grades:{}}); }
