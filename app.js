@@ -78,11 +78,24 @@ const saveLocal = () => { clearTimeout(saveT); saveT = setTimeout(() => { store(
 function put(coll, obj){
   if(!obj.id) obj.id = uid();
   obj.upd = Date.now();
-  D[coll][obj.id] = obj; PEND[coll + '/' + obj.id] = 1;
+  D[coll][obj.id] = obj; PEND[coll + '/' + obj.id] = 1; RECENT[coll + '/' + obj.id] = Date.now();
   saveLocal(); queueFlush();
   return obj;
 }
-function del(coll, id){ delete D[coll][id]; PEND[coll + '/' + id] = 1; saveLocal(); queueFlush(); }
+function del(coll, id){ delete D[coll][id]; PEND[coll + '/' + id] = 1; RECENT[coll + '/' + id] = Date.now(); saveLocal(); queueFlush(); }
+/* un'altra scheda dell'app ha salvato: unisco le sue novità invece di sovrascriverle */
+window.addEventListener('storage', e => {
+  if(e.key !== DATAK || !e.newValue || !AUTH.uid) return;
+  try{
+    const o = JSON.parse(e.newValue), op = load(PENDK) || {};
+    let ch = false;
+    Object.entries(o).forEach(([c, m]) => { if(!D[c]) D[c] = {}; Object.entries(m || {}).forEach(([id, x]) => { const y = D[c][id]; if(!y || (x.upd || 0) > (y.upd || 0)){ D[c][id] = x; ch = true; } }); });
+    Object.keys(op).forEach(k => PEND[k] = 1);
+    if(ch && $('#modal').classList.contains('hidden')) render();
+  }catch(err){}
+});
+/* ultime modifiche locali: una lettura dal cloud partita PRIMA di una modifica non deve cancellarla */
+const RECENT = {};
 
 /* ================= Firebase (REST, senza librerie) ================= */
 const FB_ERR = {
@@ -129,17 +142,19 @@ function syncText(){
 }
 async function api(method, path, body){
   const t = await token();
-  const r = await fetch(`${dbURL()}/u/${AUTH.uid}${path}.json?auth=${encodeURIComponent(t)}`, {method, headers:{'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body), keepalive:method !== 'GET'});
+  const r = await fetch(`${dbURL()}/u/${AUTH.uid}${path}.json?auth=${encodeURIComponent(t)}`, {method, headers:{'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)});
   if(r.status === 401 || r.status === 403){ const e = new Error('denied'); e.denied = true; throw e; }
   if(!r.ok) throw new Error('server ' + r.status);
   return r.json();
 }
 async function pull(){
+  const t0 = Date.now();
   try{
     const j = await api('GET', '') || {};
     const nd = {}; COLLS.forEach(c => nd[c] = {});
     Object.entries(j).forEach(([c, m]) => { if(!nd[c]) nd[c] = {}; Object.entries(m || {}).forEach(([id, v]) => { try{ nd[c][id] = typeof v === 'string' ? JSON.parse(v) : v; }catch(e){} }); });
-    Object.keys(PEND).forEach(k => { const [c, id] = k.split('/'); if(D[c] && D[c][id]) nd[c][id] = D[c][id]; else delete nd[c][id]; });   // le modifiche locali non ancora inviate vincono
+    const keep = new Set([...Object.keys(PEND), ...Object.keys(RECENT).filter(k => RECENT[k] >= t0 - 2000)]);
+    keep.forEach(k => { const [c, id] = k.split('/'); if(!nd[c]) nd[c] = {}; if(D[c] && D[c][id]) nd[c][id] = D[c][id]; else delete nd[c][id]; });   // le modifiche locali non ancora inviate (o fatte mentre leggevo) vincono
     D = nd; saveLocal(); setSync('ok');
     return true;
   }catch(e){
