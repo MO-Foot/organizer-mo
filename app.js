@@ -411,6 +411,12 @@ ACT.dlDone = (d, t) => { const x = D.deadlines[d.id]; x.done = t.checked; x.done
 ACT.dlCheck = (d, t) => { const x = D.deadlines[d.id]; x.check[+d.i].ok = t.checked; if(x.check.every(c => c.ok) && !x.done && confirm('Tutti i sotto-passi sono fatti: segno la scadenza come fatta?')) x.done = true; put('deadlines', x); render(); };
 ACT.editDl = d => editDeadline(D.deadlines[d.id]);
 
+function evTodo(x){
+  return `<div class="li ${FLASH === x.id ? 'flash' : ''}" style="border-left:4px solid ${areaVar(x.area)}">
+    <span style="width:18px;text-align:center" title="Impegno con orario (è anche nella Settimana)">🕒</span>
+    <div class="body"><div class="row"><span class="ttl grow" data-act="editEv" data-id="${x.id}" style="cursor:pointer">${esc(x.title)}</span><span class="when">${fmtD(x.date)} · ${relDays(x.date)}</span></div>
+      <div class="row small">${tagA(x.area)}${dlLink(x)} <span class="muted">ore ${esc(x.start)}${x.end ? '–' + esc(x.end) : ''}${x.gcal ? ' · anche su Google' : ''}</span></div></div></div>`;
+}
 function dlItem(x){
   const nOk = (x.check || []).filter(c => c.ok).length, n = (x.check || []).length;
   return `<div class="li ${x.done ? 'done' : ''} ${FLASH === x.id ? 'flash' : ''}" style="border-left:4px solid ${areaVar(x.area)}">
@@ -500,8 +506,12 @@ function vDeadlines(){
   const t = today(), list = all('deadlines').filter(x => !x.done && (!UI.dlArea || x.area === UI.dlArea)).sort(byDate);
   const g = {late:[], two:[], later:[], none:[]};
   list.forEach(x => { if(!x.date) g.none.push(x); else if(x.date < t) g.late.push(x); else if(diffD(t, x.date) <= 14) g.two.push(x); else g.later.push(x); });
+  /* impegni con orario creati con «+ Nuovo» (o legati a una classe): compaiono anche qui, finché non sono passati */
+  all('events').filter(e => !e.recur && e.date >= t && (e.quick || e.gcal || e.classId) && (!UI.dlArea || e.area === UI.dlArea))
+    .forEach(e => { const x = Object.assign({}, e, {isEv:true}); (diffD(t, e.date) <= 14 ? g.two : g.later).push(x); });
+  ['two', 'later'].forEach(k => g[k].sort((a, b) => a.date.localeCompare(b.date) || (a.start || '').localeCompare(b.start || '')));
   const done = all('deadlines').filter(x => x.done && (!UI.dlArea || x.area === UI.dlArea)).sort(byDate).reverse();
-  const sec = (h, arr) => arr.length ? `<h2>${h} <span class="muted small">(${arr.length})</span></h2><div class="list">${arr.map(dlItem).join('')}</div>` : '';
+  const sec = (h, arr) => arr.length ? `<h2>${h} <span class="muted small">(${arr.length})</span></h2><div class="list">${arr.map(x => x.isEv ? evTodo(x) : dlItem(x)).join('')}</div>` : '';
   return `<div class="row"><h1 class="grow">Da fare e scadenze</h1><button class="btn pri" data-act="quick" data-area="${UI.dlArea || ''}">+ Nuovo</button></div>
     <div class="chips" style="margin:8px 0"><span class="chip ${UI.dlArea ? 'off' : ''}" data-act="dlArea" data-a="">Tutte</span>${AREA_KEYS.map(k => `<span class="chip ${UI.dlArea === k ? '' : 'off'}" data-act="dlArea" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
     <input type="search" id="dlq" placeholder="🔍 Cerca in da fare, impegni e Google Calendar…" style="margin-bottom:6px" autocomplete="off">
@@ -1477,13 +1487,14 @@ function quickAdd(text, link, preset){
     const title = fd.title.trim().replace(/\s+/g, ' '), area = fd.classId ? 'scuola' : fd.area, ln = {classId:fd.classId || '', studentId:fd.studentId || ''};
     if(fd.start){
       if(fd.end && fd.end <= fd.start){ toast('L\'orario di fine è prima dell\'inizio'); return false; }
-      const ev = Object.assign({title, area, date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', skip:[], who:preset.who || '', note:''}, ln);
+      const ev = Object.assign({title, area, date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', skip:[], who:preset.who || '', note:'', quick:true}, ln);
       if(fd.gcal){
         const k = (gcfg().cals || []).find(x => x.id === fd.gcal);
         /* lo salvo SEMPRE anche nell'organizer (così lo vedi subito); il doppione che arriva da Google viene nascosto */
         ev.gcal = fd.gcal; put('events', ev);
         gcalSend(fd.gcal, ev, k ? k.name : '');
-      } else { put('events', ev); toast('Impegno aggiunto alla Settimana'); }
+      } else { put('events', ev); toast('Impegno aggiunto: lo trovi nei «Da fare» e nella Settimana'); }
+      if(ev.date >= t && !ev.recur){ FLASH = ev.id; const here = location.hash.slice(1).split('/')[0]; if(here !== 'scadenze' && !(here === 'scuola' && ln.classId)) go('scadenze'); }
     } else {
       const x = put('deadlines', Object.assign({title, area, date:fd.date, note:'', done:false, check:[]}, ln));
       if(UI.dlArea && UI.dlArea !== area){ UI.dlArea = ''; saveUI(); }
