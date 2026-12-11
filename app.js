@@ -965,8 +965,8 @@ function importSchool(j){
       let s = stuOf(c.id).find(x => nrm(x.last + ' ' + x.first) === full) || stuOf(c.id).find(x => nrm(x.imp) === full);
       if(!s) s = {classId:c.id, last:js.last, first:js.first};
       const keep = s.info || '';
-      Object.assign(s, {imp:js.key, dob:js.dob || s.dob || '', nat:js.nat || s.nat || '', addr:js.addr || s.addr || '', town:js.town || s.town || '', tel:js.tel || s.tel || '',
-        father:js.father || s.father || null, mother:js.mother || s.mother || null, auth:js.auth || s.auth || '', groups:js.groups || s.groups || ''});
+      Object.assign(s, {imp:js.key, dob:s.dob || js.dob || '', nat:s.nat || js.nat || '', addr:s.addr || js.addr || '', town:s.town || js.town || '', tel:s.tel || js.tel || '',
+        father:s.father || js.father || null, mother:s.mother || js.mother || null, auth:s.auth || js.auth || '', groups:s.groups || js.groups || ''});
       if(js.info && !keep.includes(js.info)) s.info = (keep + '\n' + js.info).trim();
       put('students', s); map[js.key] = s.id; R.s++;
     });
@@ -991,15 +991,16 @@ function importSchool(j){
       let t = T.find(x => x.src === jt.src);
       if(!t && jt.src.endsWith(':main')) t = T.find(x => !x.src && !Object.keys(x.grades || {}).length);
       if(!t) t = {classId:c.id, n:Math.max(0, ...T.map(x => x.n)) + 1, title:'', date:'', state:TEST_STATES[0], grades:{}};
-      t.src = jt.src; if(jt.title) t.title = jt.title; if(jt.date) t.date = jt.date; if(jt.note) t.note = jt.note;
-      t.state = jt.state || t.state; t.grades = t.grades || {};
-      if(jt.ex){ t.ex = jt.ex; t.pts = t.pts || {}; t.man = t.man || {}; }
-      Object.entries(jt.pts || {}).forEach(([k, p]) => { if(sid(k)) t.pts[sid(k)] = p; });
+      const again = t.src === jt.src;   /* già importata: si aggiunge solo ciò che manca */
+      t.src = jt.src; if(jt.title && (!again || !t.title)) t.title = jt.title; if(jt.date && !t.date) t.date = jt.date; if(jt.note && !t.note) t.note = jt.note;
+      if(!again) t.state = jt.state || t.state; t.grades = t.grades || {};
+      if(jt.ex){ if(!again || !(t.ex || []).length) t.ex = jt.ex; t.pts = t.pts || {}; t.man = t.man || {}; }
+      Object.entries(jt.pts || {}).forEach(([k, p]) => { if(sid(k) && !t.pts[sid(k)]) t.pts[sid(k)] = p; });
       Object.entries(jt.grades || {}).forEach(([k, g]) => {
-        const s = sid(k); if(!s) return; t.grades[s] = String(g);
+        const s = sid(k); if(!s || t.grades[s] != null && again) return; t.grades[s] = String(g);
         if(t.ex){ const calc = gradeFrom(t.pts[s], t.ex); if(calc == null || Math.abs(calc - g) > 0.001) t.man[s] = true; else delete t.man[s]; }
       });
-      if(jt.com){ t.com = t.com || {}; Object.entries(jt.com).forEach(([k, v]) => { if(sid(k)) t.com[sid(k)] = v; }); }
+      if(jt.com){ t.com = t.com || {}; Object.entries(jt.com).forEach(([k, v]) => { if(sid(k) && !t.com[sid(k)]) t.com[sid(k)] = v; }); }
       put('tests', t); R.t++;
     });
   });
