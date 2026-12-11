@@ -762,7 +762,7 @@ ACT.copyProg = d => modal(`<form><h2 style="margin-top:0">Copia programma</h2><l
 /* Le impostazioni della scuola (orario, vacanze, sigle) stanno nel database (meta/school), non nel codice. */
 const SCHOOL_DEF = {
   start:'2026-08-31', end:'2027-06-16', minGrade:3, maxGrade:6,
-  codes:['MATERIALE','FIRMA','RITARDO','MAT+','MAT-'],
+  codes:['MATERIALE','FIRMA','RITARDO','MAT+','MAT-','ASSENTE','STAGE'],
   /* calendario scolastico cantonale 2026/27 (DECS): vacanze e festivi */
   holidays:[['2026-10-31','2026-11-08','Vacanze autunnali'],['2026-12-08','2026-12-08','Immacolata'],['2026-12-24','2027-01-06','Vacanze di Natale'],
     ['2027-02-06','2027-02-14','Carnevale'],['2027-03-19','2027-03-19','San Giuseppe'],['2027-03-26','2027-04-04','Vacanze di Pasqua'],
@@ -846,7 +846,14 @@ ACT.lesNew = d => modal(`<form><h2 style="margin-top:0">Aggiungi una data al dia
 
 /* ---------- registro rapido (sigle per data, come il foglio «Comportamento») ---------- */
 const marksOf = cid => all('marks').filter(m => m.classId === cid);
+/* sigle aggiunte dopo: si aggiungono una volta anche a chi ha già salvato le sue sigle */
+const NEW_CODES = ['ASSENTE','STAGE'];
+function codesUpgrade(){
+  const sc = D.meta.school; if(!sc || !sc.codes || sc.codesV >= 2) return;
+  NEW_CODES.forEach(k => { if(!sc.codes.includes(k)) sc.codes.push(k); }); sc.codesV = 2; put('meta', sc);
+}
 function cRegistro(c){
+  codesUpgrade();
   const S = stuOf(c.id), M = marksOf(c.id), codes = SC().codes || [];
   const code = UI.regCode && codes.includes(UI.regCode) ? UI.regCode : codes[0];
   const day = UI.regDate || today();
@@ -858,7 +865,7 @@ function cRegistro(c){
       <input type="date" value="${day}" data-chg="regDate" style="width:auto"><span class="grow"></span><button class="btn sm ghost" data-act="regAll">${UI.regAll ? 'Ultime 8 date' : 'Tutte le date'}</button></div>
     ${S.length ? `<div class="scroll" style="margin-top:8px"><table class="tbl"><tr><th>Allievo</th>${dates.map(d => `<th class="small" style="${d === day ? 'color:var(--scuola)' : ''}">${fmtShort(d)}</th>`).join('')}${codes.map(k => `<th class="small" title="totale ${esc(k)}">Σ ${esc(k)}</th>`).join('')}</tr>
       ${S.map(s => `<tr><td><a href="#" data-act="regMark" data-s="${s.id}" data-c="${c.id}">${esc(stuName(s))}</a></td>
-        ${dates.map(d => `<td class="small">${cell(s, d).map(m => `<span class="tag" data-act="regDel" data-id="${m.id}" style="cursor:pointer;--c:${/\+$/.test(m.code) ? 'var(--ok)' : 'var(--warn)'}">${esc(m.code)}</span>`).join(' ')}</td>`).join('')}
+        ${dates.map(d => `<td class="small">${cell(s, d).map(m => `<span class="tag" data-act="regDel" data-id="${m.id}" style="cursor:pointer;--c:${/\+$/.test(m.code) ? 'var(--ok)' : /^(ASSENTE|STAGE)$/.test(m.code) ? 'var(--altro)' : 'var(--warn)'}">${esc(m.code)}</span>`).join(' ')}</td>`).join('')}
         ${codes.map(k => { const n = tot(s, k); return `<td class="small" style="text-align:center">${n || ''}</td>`; }).join('')}</tr>`).join('')}</table></div>` : '<p class="muted">Aggiungi prima gli allievi.</p>'}`;
 }
 ACT.regCode = d => { UI.regCode = d.k; saveUI(); render(); };
@@ -928,6 +935,7 @@ function saveSchoolSettings(fd){
   sc.holidays = String(fd.hol || '').split('\n').map(s => s.trim()).filter(Boolean).map(s => { const m = s.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{4}-\d{2}-\d{2})?\s*(.*)$/); return m ? [m[1], m[2] || m[1], m[3]] : null; }).filter(Boolean);
   sc.start = fd.start || SCHOOL_DEF.start; sc.end = fd.end || SCHOOL_DEF.end;
   sc.codes = String(fd.codes || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+  sc.codesV = 2;
   sc.minGrade = parseFloat(String(fd.min).replace(',', '.')) || 1;
   put('meta', sc); toast('Impostazioni scuola salvate'); render();
 }
