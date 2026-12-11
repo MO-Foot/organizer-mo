@@ -1295,9 +1295,9 @@ function gcalMap(e, cal){
   return o;
 }
 function gcalOn(d){
-  const seen = new Set(), out = [];
+  const seen = new Set(), out = [], mineG = new Set(all('events').filter(e => e.gid).map(e => e.gid));
   Object.values(GC.cache).forEach(list => list.forEach(g => {
-    if(d < g.from || d > g.to || seen.has(g.gid + g.cal)) return; seen.add(g.gid + g.cal);
+    if(d < g.from || d > g.to || seen.has(g.gid + g.cal) || mineG.has(g.gid)) return; seen.add(g.gid + g.cal);
     out.push(Object.assign({}, g, {start:d === g.from ? g.start : '', end:d === g.from ? g.end : '', d}));
   }));
   return out;
@@ -1444,7 +1444,7 @@ function quickAdd(text, link, preset){
   const t = today(), wdN = n => { const d = parseD(t); const w = (d.getDay() + 6) % 7; return addD(t, (n - w + 7) % 7 || 7); };
   const quick = [['', 'Senza data'], [t, 'Oggi'], [addD(t, 1), 'Domani'], [wdN(4), 'Venerdì'], [wdN(0), 'Lunedì'], [addD(t, 7), 'Tra 1 settimana']];
   const area0 = link.classId ? 'scuola' : (preset.area && AREAS[preset.area] ? preset.area : 'altro');
-  modal(`<form><h2 style="margin-top:0">Nuovo</h2>
+  modal(`<form autocomplete="off"><h2 style="margin-top:0">Nuovo</h2>
     <label class="fld"><textarea name="title" rows="2" required placeholder="es. Scrivere alla docente di sostegno per un allievo di 2C" style="min-height:56px">${esc(text)}</textarea></label>
     <div class="small muted" style="margin:-4px 0 4px">Ambito</div>
     <div class="chips" id="qa-area">${AREA_KEYS.map(k => `<span class="chip" data-act="qaArea" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
@@ -1453,7 +1453,7 @@ function quickAdd(text, link, preset){
       <label class="fld"><span>Allievo/a (facoltativo)</span><select name="studentId" id="qa-stu"></select></label></div>
     <div class="small muted" style="margin:10px 0 4px">Quando</div>
     <div class="chips" id="qa-date">${quick.map(([d, n]) => `<span class="chip" data-act="qaDate" data-d="${d}">${n}</span>`).join('')}<input type="date" name="date" value="${esc(preset.date || '')}" style="width:auto;padding:3px 8px"></div>
-    <div class="row small" style="margin-top:8px">Ora <input type="time" name="start" style="width:auto;padding:3px 8px"> – <input type="time" name="end" style="width:auto;padding:3px 8px">
+    <div class="row small" style="margin-top:8px">Ora <input type="time" name="start" style="width:auto;padding:3px 8px"> – <input type="time" name="end" style="width:auto;padding:3px 8px"> <button type="button" class="btn sm ghost hidden" id="qa-notime" data-act="qaNoTime" title="Togli l'orario">✕ senza ora</button>
       <label class="row hidden" id="qa-rec"><input type="checkbox" name="weekly"> ogni settimana</label></div>
     <label class="fld hidden" id="qa-gc" style="margin-top:8px"><span>Salva in</span><select name="gcal"></select></label>
     <p class="small muted" id="qa-kind"></p>
@@ -1464,8 +1464,10 @@ function quickAdd(text, link, preset){
       const ev = Object.assign({title, area, date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', skip:[], who:preset.who || '', note:''}, ln);
       if(fd.gcal && gcalLive() && GC.writeOk){
         const k = (gcfg().cals || []).find(x => x.id === fd.gcal);
-        gcalCreate(fd.gcal, ev).then(() => { toast('Aggiunto a Google Calendar «' + (k ? k.name : '') + '»'); render(); })
-          .catch(e => { put('events', ev); toast(e.message + ': salvato solo nell\'organizer'); render(); });
+        /* lo salvo SEMPRE anche nell'organizer (così lo vedi subito); il doppione che arriva da Google viene nascosto */
+        ev.gcal = fd.gcal; put('events', ev);
+        gcalCreate(fd.gcal, ev).then(g => { if(g && g.id){ ev.gid = g.id; put('events', ev); } toast('Impegno salvato nella Settimana e in Google Calendar «' + (k ? k.name : '') + '»'); render(); })
+          .catch(e => { toast(e.message + ': salvato solo nell\'organizer'); render(); });
         toast('Invio a Google Calendar…');
       } else { put('events', ev); toast('Impegno aggiunto alla Settimana'); }
     } else {
@@ -1493,7 +1495,8 @@ function quickAdd(text, link, preset){
       const ok = gcalLive() && GC.writeOk, want = gcTouched ? f.gcal.value : (ok ? gcalTarget(f.area.value) : '');
       f.gcal.innerHTML = `<option value="">Solo nell'organizer</option>` + C.map(k => `<option value="${esc(k.id)}" ${ok ? '' : 'disabled'} ${k.id === want ? 'selected' : ''}>Google Calendar · ${esc(k.name)}${ok ? '' : ' (premi «Ricollega» in Impostazioni)'}</option>`).join('');
     }
-    $('#qa-kind').textContent = f.start.value ? `Con l'orario diventa un impegno nella Settimana${f.date.value ? '' : ' (oggi)'}.` : 'Senza orario finisce nei «Da fare». Ambito e classe si scelgono da soli da quello che scrivi: toccali per cambiarli. Invio per salvare.';
+    $('#qa-notime').classList.toggle('hidden', !f.start.value);
+    $('#qa-kind').innerHTML = f.start.value ? `<b>Con l'orario ${esc(f.start.value)} diventa un impegno</b> nella Settimana${f.date.value ? '' : ' (oggi)'}, non un «da fare». Per un da fare togli l'ora.` : 'Senza orario finisce nei «Da fare». Ambito e classe si scelgono da soli da quello che scrivi: toccali per cambiarli. Invio per salvare.';
   };
   const auto = () => { try{ auto0(); }catch(e){ console.error(e); } };
   const auto0 = () => {
@@ -1503,11 +1506,12 @@ function quickAdd(text, link, preset){
     if(!manual){ const g = guessArea(ta.value); f.area.value = g !== 'altro' ? g : (preset.area && AREAS[preset.area] ? preset.area : 'altro'); paint(); }
   };
   setLink(link);
-  ta.addEventListener('input', auto); f.date.addEventListener('change', () => { dateManual = true; paint(); }); f.start.addEventListener('input', paint);
+  ta.addEventListener('input', auto); f.date.addEventListener('change', () => { dateManual = true; paint(); }); f.start.addEventListener('input', paint); f.start.addEventListener('change', paint);
   f.classId.addEventListener('change', () => { $('#qa-stu').innerHTML = stuOpts(f.classId.value, ''); if(f.classId.value){ f.area.value = 'scuola'; paint(); } });
   ta.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); if(f.requestSubmit) f.requestSubmit(); else f.querySelector('button.pri').click(); } });
   ACT.qaArea = d => { manual = true; f.area.value = d.a; if(d.a !== 'scuola') setLink({}); paint(); };
   ACT.qaDate = d => { dateManual = true; f.date.value = d.d; paint(); };
+  ACT.qaNoTime = () => { f.start.value = ''; f.end.value = ''; paint(); };
   ACT.qaMore = () => {
     const fd = Object.fromEntries(new FormData(f)), base = {title:fd.title, area:fd.classId ? 'scuola' : fd.area, classId:fd.classId || '', studentId:fd.studentId || ''};
     if(fd.start) editEvent(null, null, Object.assign(base, {date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', who:preset.who || ''}));
