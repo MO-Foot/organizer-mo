@@ -129,7 +129,7 @@ function syncText(){
 }
 async function api(method, path, body){
   const t = await token();
-  const r = await fetch(`${dbURL()}/u/${AUTH.uid}${path}.json?auth=${encodeURIComponent(t)}`, {method, headers:{'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body)});
+  const r = await fetch(`${dbURL()}/u/${AUTH.uid}${path}.json?auth=${encodeURIComponent(t)}`, {method, headers:{'Content-Type':'application/json'}, body:body === undefined ? undefined : JSON.stringify(body), keepalive:method !== 'GET'});
   if(r.status === 401 || r.status === 403){ const e = new Error('denied'); e.denied = true; throw e; }
   if(!r.ok) throw new Error('server ' + r.status);
   return r.json();
@@ -147,7 +147,7 @@ async function pull(){
     return false;
   }
 }
-function queueFlush(){ setSync(SYNC.state); clearTimeout(SYNC.t); SYNC.t = setTimeout(flush, 400); }
+function queueFlush(){ setSync(SYNC.state); clearTimeout(SYNC.t); SYNC.t = setTimeout(flush, 150); }
 async function flush(){
   if(SYNC.busy || !AUTH.uid) return;
   const keys = Object.keys(PEND); if(!keys.length){ setSync('ok'); return; }
@@ -165,7 +165,12 @@ async function flush(){
   }finally{ SYNC.busy = false; if(Object.keys(PEND).length && SYNC.state === 'ok') queueFlush(); }
 }
 window.addEventListener('online', () => flush());
-document.addEventListener('visibilitychange', async () => { if(document.visibilityState === 'visible' && AUTH.uid){ await flush(); if(await pull()) render(); } });
+document.addEventListener('visibilitychange', async () => {
+  if(!AUTH.uid) return;
+  if(document.visibilityState === 'visible'){ await flush(); if(await pull()) render(); }
+  else { clearTimeout(saveT); store(DATAK, D); store(PENDK, PEND); flush(); }   /* app chiusa o messa in background: invia subito */
+});
+window.addEventListener('pagehide', () => { if(AUTH.uid){ clearTimeout(saveT); store(DATAK, D); store(PENDK, PEND); flush(); } });
 
 /* ================= dati iniziali ================= */
 function seed(){
