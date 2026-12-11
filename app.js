@@ -1242,7 +1242,7 @@ const GC = {tok:null, exp:0, cache:{}, loading:{}, cals:null, err:''};
 /* ultima lettura di Google salvata su questo dispositivo: se l'accesso scade gli eventi restano visibili */
 GC.old = {}; GC.oldAt = 0;
 try{ const o = JSON.parse(localStorage.getItem('org.gcache') || 'null'); if(o){ GC.old = o.c || {}; GC.oldAt = o.at || 0; } }catch(e){}
-function gcacheSave(){ try{ const keys = Object.keys(GC.cache).filter(k => GC.cache[k].length).slice(-8); const c = {}; keys.forEach(k => c[k] = GC.cache[k]); if(keys.length){ GC.old = c; GC.oldAt = Date.now(); localStorage.setItem('org.gcache', JSON.stringify({at:GC.oldAt, c})); } }catch(e){} }
+function gcacheSave(){ try{ const m = Object.assign({}, GC.old, GC.cache), keys = Object.keys(m).slice(-10), c = {}; keys.forEach(k => c[k] = m[k]); GC.old = c; GC.oldAt = Date.now(); localStorage.setItem('org.gcache', JSON.stringify({at:GC.oldAt, c})); }catch(e){} }
 try{ const t = JSON.parse(localStorage.getItem('org.gtok')); if(t && t.exp > Date.now()){ GC.tok = t.tok; GC.exp = t.exp; GC.tasksOk = !!t.tasks; GC.writeOk = !!t.write; } }catch(e){}
 const gcfg = () => D.meta.gcal || {id:'gcal', clientId:'', cals:[]};
 const gcalLive = () => GC.tok && Date.now() < GC.exp - 30000;
@@ -1285,13 +1285,14 @@ async function gcalList(){ try{ const j = await gget('users/me/calendarList?minA
 function gcalEnsure(from, to){
   const c = gcfg(); if(!gcalLive() || !c.cals || !c.cals.length) return;
   const key = from + '|' + to;
-  if(GC.cache[key] || GC.loading[key]) return;
+  if(GC.cache[key] || GC.loading[key] || Date.now() - ((GC.fail || {})[key] || 0) < 120000) return;
   GC.loading[key] = true;
   const tMin = parseD(from).toISOString(), tMax = parseD(to).toISOString();
   Promise.all(c.cals.map(cal => gget(`calendars/${encodeURIComponent(cal.id)}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(tMin)}&timeMax=${encodeURIComponent(tMax)}`)
     .then(j => (j.items || []).filter(e => e.status !== 'cancelled').map(e => gcalMap(e, cal)))))
     .then(r => { GC.cache[key] = r.flat(); delete GC.loading[key]; gcacheSave(); render(); })
-    .catch(e => { delete GC.loading[key]; GC.cache[key] = []; if(e.message !== 'scaduto') toast(e.message); render(); });
+    /* errore o accesso scaduto: NON svuoto la lista, resta visibile l'ultima lettura */
+    .catch(e => { delete GC.loading[key]; (GC.fail = GC.fail || {})[key] = Date.now(); if(e.message !== 'scaduto') toast(e.message); render(); });
 }
 const hm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
 /* calendario «automatico» (es. Calcio): l'ambito si sceglie dalle parole chiave nel titolo e nella descrizione */
@@ -1332,15 +1333,20 @@ function gcalBtn(){
   if(gcalLive()) return `<span class="chip" title="Google Calendar collegato fino alle ${hm(new Date(GC.exp))}" data-act="gcalRefresh">● Google</span>`;
   return `<button class="btn" data-act="gcalConnect" title="Accesso a Google scaduto: tocca per rileggere i calendari">↻ Aggiorna Google${GC.oldAt ? ` <span class="small muted">(letto ${fmtD(ymd(new Date(GC.oldAt)))} ${hm(new Date(GC.oldAt))})</span>` : ''}</button>`;
 }
-/* accesso scaduto: al primo tocco nell'app ricollego Google da solo (una volta per apertura) */
-let GC_AUTO = false;
+/* accesso scaduto o in scadenza (meno di 5 min): al primo tocco nell'app ricollego Google da solo.
+   Il browser non permette di rinnovarlo senza un tocco (Google apre una finestrella). */
+let GC_AUTO = 0;
 document.addEventListener('pointerdown', e => {
-  if(GC_AUTO || gcalLive() || !AUTH.uid) return;
+  if(Date.now() - GC_AUTO < 10 * 60000 || (gcalLive() && GC.exp - Date.now() > 5 * 60000) || !AUTH.uid) return;
   const c = gcfg(); if(!c.clientId || !(c.cals || []).length || !localStorage.getItem('org.gtok')) return;
   if(e.target.closest('[data-act=gcalConnect]')) return;
-  GC_AUTO = true; gcalConnect();
+  GC_AUTO = Date.now(); gcalConnect();
 }, true);
 ACT.gcalConnect = () => gcalConnect();
+/* rilettura automatica di Google ogni 10 minuti e quando torni sull'app */
+function gcalAutoRefresh(){ if(!gcalLive() || document.hidden || $('#modal:not(.hidden)')) return; GC.cache = {}; GT.list = null; render(); }
+setInterval(gcalAutoRefresh, 10 * 60000);
+document.addEventListener('visibilitychange', () => { if(!document.hidden && Date.now() - (GC.lastVis || 0) > 60000){ GC.lastVis = Date.now(); gcalAutoRefresh(); } });
 ACT.gcalRefresh = () => { GC.cache = {}; render(); };
 function gcalShow(x){
   modal(`<div><div class="row"><h2 class="grow" style="margin:0">${esc(x.title)}</h2><button class="btn sm" data-act="close">✕</button></div>
