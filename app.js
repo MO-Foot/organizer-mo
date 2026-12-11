@@ -1239,7 +1239,11 @@ ACT.delLog = d => { if(confirm('Eliminare l\'incontro?')){ del('dfalog', d.id); 
    (non va nel database) e dura un'ora; poi basta un clic su «Google» per rinnovarlo.
    Nel database si salvano solo l'ID client OAuth e quali calendari mostrare (meta/gcal). */
 const GC = {tok:null, exp:0, cache:{}, loading:{}, cals:null, err:''};
-try{ const t = JSON.parse(sessionStorage.getItem('org.gtok')); if(t && t.exp > Date.now()){ GC.tok = t.tok; GC.exp = t.exp; GC.tasksOk = !!t.tasks; GC.writeOk = !!t.write; } }catch(e){}
+/* ultima lettura di Google salvata su questo dispositivo: se l'accesso scade gli eventi restano visibili */
+GC.old = {}; GC.oldAt = 0;
+try{ const o = JSON.parse(localStorage.getItem('org.gcache') || 'null'); if(o){ GC.old = o.c || {}; GC.oldAt = o.at || 0; } }catch(e){}
+function gcacheSave(){ try{ const keys = Object.keys(GC.cache).filter(k => GC.cache[k].length).slice(-8); const c = {}; keys.forEach(k => c[k] = GC.cache[k]); if(keys.length){ GC.old = c; GC.oldAt = Date.now(); localStorage.setItem('org.gcache', JSON.stringify({at:GC.oldAt, c})); } }catch(e){} }
+try{ const t = JSON.parse(localStorage.getItem('org.gtok')); if(t && t.exp > Date.now()){ GC.tok = t.tok; GC.exp = t.exp; GC.tasksOk = !!t.tasks; GC.writeOk = !!t.write; } }catch(e){}
 const gcfg = () => D.meta.gcal || {id:'gcal', clientId:'', cals:[]};
 const gcalLive = () => GC.tok && Date.now() < GC.exp - 30000;
 function gsiLoad(){
@@ -1257,7 +1261,7 @@ async function gcalConnect0(done){
       if(r.error){ GC.err = r.error; toast('Google: ' + r.error); return done(false); }
       GC.tok = r.access_token; GC.exp = Date.now() + (+r.expires_in || 3600) * 1000; GC.err = ''; GC.cache = {};
       GC.tasksOk = /auth\/tasks/.test(r.scope || ''); GC.writeOk = /auth\/calendar\.events(\s|$)|auth\/calendar(\s|$)/.test(r.scope || ''); GT.list = null;
-      try{ sessionStorage.setItem('org.gtok', JSON.stringify({tok:GC.tok, exp:GC.exp, tasks:GC.tasksOk, write:GC.writeOk})); }catch(e){}
+      try{ localStorage.setItem('org.gtok', JSON.stringify({tok:GC.tok, exp:GC.exp, tasks:GC.tasksOk, write:GC.writeOk})); }catch(e){}
       if(!c.auto3){
         await gcalList(); c.cals = c.cals || []; const added = [];
         [[/famiglia/i, 'famiglia'], [/calcio/i, 'auto'], [/scuola/i, 'scuola']].forEach(([re, area]) => { const k = (GC.cals || []).find(x => re.test(x.name)); if(k && !c.cals.some(x => x.id === k.id)){ c.cals.push({id:k.id, name:k.name, area}); added.push(k.name); } });
@@ -1286,7 +1290,7 @@ function gcalEnsure(from, to){
   const tMin = parseD(from).toISOString(), tMax = parseD(to).toISOString();
   Promise.all(c.cals.map(cal => gget(`calendars/${encodeURIComponent(cal.id)}/events?singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(tMin)}&timeMax=${encodeURIComponent(tMax)}`)
     .then(j => (j.items || []).filter(e => e.status !== 'cancelled').map(e => gcalMap(e, cal)))))
-    .then(r => { GC.cache[key] = r.flat(); delete GC.loading[key]; render(); })
+    .then(r => { GC.cache[key] = r.flat(); delete GC.loading[key]; gcacheSave(); render(); })
     .catch(e => { delete GC.loading[key]; GC.cache[key] = []; if(e.message !== 'scaduto') toast(e.message); render(); });
 }
 const hm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
@@ -1312,7 +1316,11 @@ function gcalMap(e, cal){
 }
 function gcalOn(d){
   const seen = new Set(), out = [], mineG = new Set(all('events').filter(e => e.gid).map(e => e.gid));
-  Object.values(GC.cache).forEach(list => list.forEach(g => {
+  const covers = k => { const [a, b] = k.split('|'); return d >= a && d < b; };
+  const fresh = Object.keys(GC.cache).some(covers), cals = gcfg().cals || [];
+  /* se Google non è stato letto per quel giorno uso l'ultima lettura salvata (ambito ricalcolato) */
+  const src = fresh ? Object.values(GC.cache) : Object.keys(GC.old).filter(covers).map(k => GC.old[k].filter(g => cals.some(c => c.name === g.cal)).map(g => Object.assign({}, g, {area:gcalArea(cals.find(c => c.name === g.cal), g.title + ' ' + (g.desc || '')), old:true})));
+  src.forEach(list => list.forEach(g => {
     if(d < g.from || d > g.to || seen.has(g.gid + g.cal) || mineG.has(g.gid)) return; seen.add(g.gid + g.cal);
     out.push(Object.assign({}, g, {start:d === g.from ? g.start : '', end:d === g.from ? g.end : '', d}));
   }));
@@ -1322,8 +1330,16 @@ function gcalBtn(){
   const c = gcfg();
   if(!c.clientId) return '';
   if(gcalLive()) return `<span class="chip" title="Google Calendar collegato fino alle ${hm(new Date(GC.exp))}" data-act="gcalRefresh">● Google</span>`;
-  return `<button class="btn" data-act="gcalConnect" title="Mostra gli eventi di Google Calendar">↻ Google Calendar</button>`;
+  return `<button class="btn" data-act="gcalConnect" title="Accesso a Google scaduto: tocca per rileggere i calendari">↻ Aggiorna Google${GC.oldAt ? ` <span class="small muted">(letto ${fmtD(ymd(new Date(GC.oldAt)))} ${hm(new Date(GC.oldAt))})</span>` : ''}</button>`;
 }
+/* accesso scaduto: al primo tocco nell'app ricollego Google da solo (una volta per apertura) */
+let GC_AUTO = false;
+document.addEventListener('pointerdown', e => {
+  if(GC_AUTO || gcalLive() || !AUTH.uid) return;
+  const c = gcfg(); if(!c.clientId || !(c.cals || []).length || !localStorage.getItem('org.gtok')) return;
+  if(e.target.closest('[data-act=gcalConnect]')) return;
+  GC_AUTO = true; gcalConnect();
+}, true);
 ACT.gcalConnect = () => gcalConnect();
 ACT.gcalRefresh = () => { GC.cache = {}; render(); };
 function gcalShow(x){
