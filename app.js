@@ -461,7 +461,7 @@ function vWeek(){
     <div class="chips" style="margin-bottom:10px">${AREA_KEYS.map(k => `<span class="chip ${hide.has(k) ? 'off' : ''}" data-act="hideA" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
     ${overdue.length ? `<div class="card" style="border-color:var(--bad);margin-bottom:10px"><b class="late">In ritardo:</b> ${overdue.map(x => `<a href="#" data-act="editDl" data-id="${x.id}">${esc(x.title)}</a>`).join(' · ')}</div>` : ''}
     ${UI.week === 0 ? todaySchool() : ''}<div class="week">${html}</div>
-    <div class="row"><h2 class="grow">Prossime scadenze</h2><a href="#scadenze" class="small">tutte ›</a></div>
+    <div class="row"><h2 class="grow">Prossime scadenze</h2>${(n => n ? `<a href="#scadenze" class="small" style="margin-right:12px">+ ${n} da fare senza data</a>` : '')(all('deadlines').filter(x => !x.done && !x.date).length)}<a href="#scadenze" class="small">tutte ›</a></div>
     <div class="list">${soon.map(dlItem).join('') || '<p class="muted">Nessuna scadenza in arrivo.</p>'}</div>`;
 }
 let WCACHE = [];
@@ -471,6 +471,7 @@ ACT.hideA = d => { const s = new Set(UI.hide || []); s.has(d.a) ? s.delete(d.a) 
 
 /* ================= vista: scadenze ================= */
 function vDeadlines(){
+  gcalEnsure(addD(today(), -30), addD(today(), 120));   /* per la ricerca */
   const t = today(), list = all('deadlines').filter(x => !x.done && (!UI.dlArea || x.area === UI.dlArea)).sort(byDate);
   const g = {late:[], two:[], later:[], none:[]};
   list.forEach(x => { if(!x.date) g.none.push(x); else if(x.date < t) g.late.push(x); else if(diffD(t, x.date) <= 14) g.two.push(x); else g.later.push(x); });
@@ -478,10 +479,30 @@ function vDeadlines(){
   const sec = (h, arr) => arr.length ? `<h2>${h} <span class="muted small">(${arr.length})</span></h2><div class="list">${arr.map(dlItem).join('')}</div>` : '';
   return `<div class="row"><h1 class="grow">Da fare e scadenze</h1><button class="btn pri" data-act="quick" data-area="${UI.dlArea || ''}">+ Nuovo</button></div>
     <div class="chips" style="margin:8px 0"><span class="chip ${UI.dlArea ? 'off' : ''}" data-act="dlArea" data-a="">Tutte</span>${AREA_KEYS.map(k => `<span class="chip ${UI.dlArea === k ? '' : 'off'}" data-act="dlArea" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
+    <input type="search" id="dlq" placeholder="🔍 Cerca in da fare, impegni e Google Calendar…" style="margin-bottom:6px" autocomplete="off">
+    <div id="dlres" class="hidden"></div><div id="dlmain">
     ${gtasksBlock()}${sec('In ritardo', g.late)}${sec('Prossimi 14 giorni', g.two)}${sec('Senza data', g.none)}${sec('Più avanti', g.later)}
     ${!list.length ? '<p class="muted">Niente in sospeso. 🎉</p>' : ''}
-    ${done.length ? `<details style="margin-top:14px"><summary class="muted">Fatte (${done.length})</summary><div class="list" style="margin-top:6px">${done.map(dlItem).join('')}</div></details>` : ''}`;
+    ${done.length ? `<details style="margin-top:14px"><summary class="muted">Fatte (${done.length})</summary><div class="list" style="margin-top:6px">${done.map(dlItem).join('')}</div></details>` : ''}</div>`;
 }
+/* ricerca: da fare (anche fatti), impegni dell'organizer e eventi Google già caricati */
+let SRCH = [];
+ACT.openSr = d => openItem(SRCH[+d.i]);
+document.addEventListener('input', e => {
+  if(e.target.id !== 'dlq') return;
+  const q = nrm(e.target.value), res = $('#dlres'), main = $('#dlmain');
+  if(q.length < 2){ res.classList.add('hidden'); main.classList.remove('hidden'); return; }
+  const hit = o => nrm([o.title, o.note, o.where, o.desc].filter(Boolean).join(' ')).includes(q);
+  const D1 = all('deadlines').filter(hit).sort(byDate);
+  const E1 = all('events').filter(hit).sort(byDate).map(e => ({k:'ev', area:e.area, title:e.title, start:e.start, end:e.end, ref:e, d:e.date}));
+  const seen = new Set(), G1 = [];
+  Object.values(GC.cache).forEach(L => L.forEach(g => { if(hit(g) && !seen.has(g.gid + g.cal)){ seen.add(g.gid + g.cal); G1.push(Object.assign({}, g, {d:g.from})); } }));
+  SRCH = [...E1, ...G1.sort((a, b) => a.d.localeCompare(b.d))];
+  main.classList.add('hidden'); res.classList.remove('hidden');
+  res.innerHTML = (D1.length ? `<h2>Da fare <span class="muted small">(${D1.length})</span></h2><div class="list">${D1.map(dlItem).join('')}</div>` : '')
+    + (SRCH.length ? `<h2>Impegni <span class="muted small">(${SRCH.length})</span></h2><div class="list">${SRCH.map((x, i) => `<div class="li" data-act="openSr" data-i="${i}" style="cursor:pointer;border-left:4px solid ${areaVar(x.area)}"><span class="when" style="width:105px">${x.ref && x.ref.recur ? 'ogni ' + WD[wdIdx(x.d)] : fmtD(x.d)}</span><div class="body">${x.start ? `<span class="muted small">${x.start}${x.end ? '–' + x.end : ''}</span> ` : ''}${esc(x.title)}${x.k === 'g' ? ` <span class="muted small">· Google ${esc(x.cal)}</span>` : ''}</div></div>`).join('')}</div>` : '')
+    + (!D1.length && !SRCH.length ? `<p class="muted">Niente trovato per «${esc(e.target.value)}».${gcalLive() ? ' (Google Calendar: cercati gli eventi da un mese fa a 4 mesi avanti.)' : ' Google Calendar non è collegato in questo momento: i suoi eventi non sono compresi.'}</p>` : '');
+});
 ACT.dlArea = d => { UI.dlArea = d.a; saveUI(); render(); };
 
 /* ================= vista: famiglia ================= */
