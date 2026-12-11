@@ -1453,7 +1453,8 @@ function quickAdd(text, link, preset){
       <label class="fld"><span>Allievo/a (facoltativo)</span><select name="studentId" id="qa-stu"></select></label></div>
     <div class="small muted" style="margin:10px 0 4px">Quando</div>
     <div class="chips" id="qa-date">${quick.map(([d, n]) => `<span class="chip" data-act="qaDate" data-d="${d}">${n}</span>`).join('')}<input type="date" name="date" value="${esc(preset.date || '')}" style="width:auto;padding:3px 8px"></div>
-    <div class="row small" style="margin-top:8px">Ora <input type="time" name="start" style="width:auto;padding:3px 8px"> – <input type="time" name="end" style="width:auto;padding:3px 8px"> <button type="button" class="btn sm ghost hidden" id="qa-notime" data-act="qaNoTime" title="Togli l'orario">✕ senza ora</button>
+    <div class="chips" id="qa-tchips" style="margin-top:8px"></div>
+    <div class="row small hidden" id="qa-tbox" style="margin-top:8px">Ora <input type="time" name="start" style="width:auto;padding:3px 8px"> – <input type="time" name="end" style="width:auto;padding:3px 8px"> <button type="button" class="btn sm ghost" id="qa-notime" data-act="qaNoTime" title="Togli l'orario">✕ senza ora</button>
       <label class="row hidden" id="qa-rec"><input type="checkbox" name="weekly"> ogni settimana</label></div>
     <label class="fld hidden" id="qa-gc" style="margin-top:8px"><span>Salva in</span><select name="gcal"></select></label>
     <p class="small muted" id="qa-kind"></p>
@@ -1481,7 +1482,7 @@ function quickAdd(text, link, preset){
       toast(`Aggiunto ai «Da fare» · ${sec}${fd.date ? ' · ' + fmtD(fd.date) : ''}`);
     }
   });
-  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = fixed, dateManual = !!preset.date, gcTouched = false;
+  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = fixed, dateManual = !!preset.date, gcTouched = false, timeOpen = false;
   f.gcal.addEventListener('change', () => { gcTouched = true; });
   const setLink = l => { f.classId.value = l.classId || ''; $('#qa-stu').innerHTML = stuOpts(f.classId.value, l.studentId || ''); };
   const paint = () => {
@@ -1495,7 +1496,11 @@ function quickAdd(text, link, preset){
       const ok = gcalLive() && GC.writeOk, want = gcTouched ? f.gcal.value : (ok ? gcalTarget(f.area.value) : '');
       f.gcal.innerHTML = `<option value="">Solo nell'organizer</option>` + C.map(k => `<option value="${esc(k.id)}" ${ok ? '' : 'disabled'} ${k.id === want ? 'selected' : ''}>Google Calendar · ${esc(k.name)}${ok ? '' : ' (premi «Ricollega» in Impostazioni)'}</option>`).join('');
     }
-    $('#qa-notime').classList.toggle('hidden', !f.start.value);
+    /* l'ora non si mette mai da sola: si apre con «+ ora» o con il suggerimento della lezione */
+    $('#qa-tbox').classList.toggle('hidden', !f.start.value && !timeOpen);
+    const les = f.classId.value && f.date.value ? slotsOn(f.date.value).filter(x => x.classId === f.classId.value) : [];
+    $('#qa-tchips').innerHTML = f.start.value || timeOpen ? '' : `<span class="chip off" data-act="qaTime">＋ ora</span>` +
+      les.map(x => `<span class="chip off" data-act="qaLesson" data-s="${esc(x.start)}" data-e="${esc(x.end || '')}" title="Diventa un impegno a quell'ora">alla lezione ${esc(x.start)}</span>`).join('');
     $('#qa-kind').innerHTML = f.start.value ? `<b>Con l'orario ${esc(f.start.value)} diventa un impegno</b> nella Settimana${f.date.value ? '' : ' (oggi)'}, non un «da fare». Per un da fare togli l'ora.` : 'Senza orario finisce nei «Da fare». Ambito e classe si scelgono da soli da quello che scrivi: toccali per cambiarli. Invio per salvare.';
   };
   const auto = () => { try{ auto0(); }catch(e){ console.error(e); } };
@@ -1507,11 +1512,13 @@ function quickAdd(text, link, preset){
   };
   setLink(link);
   ta.addEventListener('input', auto); f.date.addEventListener('change', () => { dateManual = true; paint(); }); f.start.addEventListener('input', paint); f.start.addEventListener('change', paint);
-  f.classId.addEventListener('change', () => { $('#qa-stu').innerHTML = stuOpts(f.classId.value, ''); if(f.classId.value){ f.area.value = 'scuola'; paint(); } });
+  f.classId.addEventListener('change', () => { $('#qa-stu').innerHTML = stuOpts(f.classId.value, ''); if(f.classId.value) f.area.value = 'scuola'; paint(); });
   ta.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); if(f.requestSubmit) f.requestSubmit(); else f.querySelector('button.pri').click(); } });
   ACT.qaArea = d => { manual = true; f.area.value = d.a; if(d.a !== 'scuola') setLink({}); paint(); };
   ACT.qaDate = d => { dateManual = true; f.date.value = d.d; paint(); };
-  ACT.qaNoTime = () => { f.start.value = ''; f.end.value = ''; paint(); };
+  ACT.qaNoTime = () => { f.start.value = ''; f.end.value = ''; timeOpen = false; paint(); };
+  ACT.qaTime = () => { timeOpen = true; paint(); f.start.focus(); };
+  ACT.qaLesson = d => { f.start.value = d.s; f.end.value = d.e; paint(); };
   ACT.qaMore = () => {
     const fd = Object.fromEntries(new FormData(f)), base = {title:fd.title, area:fd.classId ? 'scuola' : fd.area, classId:fd.classId || '', studentId:fd.studentId || ''};
     if(fd.start) editEvent(null, null, Object.assign(base, {date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', who:preset.who || ''}));
