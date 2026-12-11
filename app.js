@@ -439,6 +439,7 @@ const withUp = (items, empty) => { UPCACHE = items; return upList(items, empty);
 
 /* ================= vista: settimana ================= */
 function vWeek(){
+  syncAllTestTodos();
   const mon = addD(mondayOf(today()), UI.week * 7), sun = addD(mon, 6);
   gcalEnsure(mon, addD(mon, 7));
   gtasksEnsure();
@@ -471,6 +472,7 @@ ACT.hideA = d => { const s = new Set(UI.hide || []); s.has(d.a) ? s.delete(d.a) 
 
 /* ================= vista: scadenze ================= */
 function vDeadlines(){
+  syncAllTestTodos();
   gcalEnsure(addD(today(), -30), addD(today(), 120));   /* per la ricerca */
   const t = today(), list = all('deadlines').filter(x => !x.done && (!UI.dlArea || x.area === UI.dlArea)).sort(byDate);
   const g = {late:[], two:[], later:[], none:[]};
@@ -526,6 +528,7 @@ const clsList = () => all('classes').sort((a, b) => (a.ord ?? 99) - (b.ord ?? 99
 const stuOf = cid => all('students').filter(s => s.classId === cid).sort(stuSort);
 const testsOf = cid => all('tests').filter(t => t.classId === cid).sort((a, b) => a.n - b.n);
 function vSchool(cid){
+  syncAllTestTodos();
   if(cid && D.classes[cid]) return vClass(D.classes[cid]);
   const t = today();
   const cards = clsList().map(c => {
@@ -692,7 +695,35 @@ function cVerifiche(c){
     <h2>Voti</h2>${S.length ? `<div class="scroll"><table class="tbl"><tr><th>Allievo</th>${T.map(t => `<th title="${esc(t.title)}">${esc(testLbl(t))}</th>`).join('')}<th>Media</th></tr>
       ${S.map(s => `<tr><td>${esc(stuName(s))}</td>${T.map(t => `<td class="num"><input inputmode="decimal" data-chg="grade" data-t="${t.id}" data-s="${s.id}" value="${esc(fmtG((t.grades || {})[s.id]))}" title="${esc(((t.com || {})[s.id]) || '')}">${(t.man || {})[s.id] ? '<span class="small muted" title="nota scritta a mano">✎</span>' : ''}</td>`).join('')}<td><b>${avg(T.map(t => (t.grades || {})[s.id]))}</b></td></tr>`).join('')}</table></div>` : '<p class="muted">Aggiungi prima gli allievi.</p>'}`;
 }
-ACT.testF = (d, el) => { const t = D.tests[d.id]; t[d.f] = el.value; put('tests', t); toast('Salvato'); if(d.f !== 'title') render(); };
+ACT.testF = (d, el) => {
+  const t = D.tests[d.id]; t[d.f] = el.value; put('tests', t);
+  const x = D.deadlines['T' + t.id];
+  if(d.f === 'state' && t.state === TEST_STATES[0] && x && x.done){ x.done = false; x.doneAt = ''; put('deadlines', x); }   /* tornata «da preparare»: riapre il da fare */
+  const n = syncTestTodo(t);
+  toast(n === 'new' ? 'Salvato · aggiunto ai «Da fare»' : n === 'done' ? 'Salvato · da fare chiuso' : 'Salvato'); if(d.f !== 'title') render(); };
+/* una verifica con data e «da preparare» crea un da fare collegato (2 giorni prima), chiuso quando la verifica è preparata */
+const TEST_LEAD = 2;
+function syncTestTodo(t){
+  const id = 'T' + t.id, x = D.deadlines[id], c = D.classes[t.classId];
+  if(!c) return '';
+  const want = t.date && t.state === TEST_STATES[0];
+  const title = `Preparare la verifica ${t.n} · ${c.name}${t.title ? ' · ' + t.title : ''}`;
+  const due = t.date ? (addD(t.date, -TEST_LEAD) < today() ? (t.date < today() ? t.date : today()) : addD(t.date, -TEST_LEAD)) : '';
+  if(!x){
+    if(!want) return '';
+    put('deadlines', {id, title, area:'scuola', classId:t.classId, studentId:'', testId:t.id, testDate:t.date, date:due, note:`Verifica il ${fmtD(t.date)}.`, done:false, check:[]});
+    return 'new';
+  }
+  if(x.done){
+    if(t.state === TEST_STATES[0] && x.testDate === t.date){ t.state = TEST_STATES[1]; put('tests', t); }   /* spuntato nei «Da fare» → verifica preparata */
+    return '';
+  }
+  if(!t.date){ del('deadlines', id); return 'del'; }
+  if(t.state !== TEST_STATES[0]){ x.done = true; x.doneAt = today(); put('deadlines', x); return 'done'; }
+  if(x.testDate !== t.date || x.title !== title){ Object.assign(x, {title, testDate:t.date, date:due, note:`Verifica il ${fmtD(t.date)}.`}); put('deadlines', x); }
+  return '';
+}
+function syncAllTestTodos(){ all('tests').forEach(syncTestTodo); }
 ACT.grade = (d, el) => {
   const t = D.tests[d.t]; t.grades = t.grades || {}; const v = el.value.trim().replace(',', '.');
   if(t.ex && t.ex.length){ t.man = t.man || {}; const calc = gradeFrom((t.pts || {})[d.s], t.ex);
@@ -714,7 +745,7 @@ function stuContacts(s){
   return rows ? `<div class="card small" style="margin-top:8px">${rows}</div>` : '';
 }
 ACT.addTest = d => { const n = Math.max(0, ...testsOf(d.id).map(t => t.n)) + 1; put('tests', {classId:d.id, n, title:'', date:'', state:TEST_STATES[0], grades:{}}); render(); };
-ACT.delTest = d => { if(confirm('Eliminare questa verifica e i suoi voti?')){ del('tests', d.id); render(); } };
+ACT.delTest = d => { if(confirm('Eliminare questa verifica e i suoi voti?')){ del('tests', d.id); if(D.deadlines['T' + d.id]) del('deadlines', 'T' + d.id); render(); } };
 
 function noteItem(n){
   const s = D.students[n.studentId];
