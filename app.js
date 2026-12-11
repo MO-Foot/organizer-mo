@@ -478,7 +478,7 @@ function vDeadlines(){
   const sec = (h, arr) => arr.length ? `<h2>${h} <span class="muted small">(${arr.length})</span></h2><div class="list">${arr.map(dlItem).join('')}</div>` : '';
   return `<div class="row"><h1 class="grow">Da fare e scadenze</h1><button class="btn pri" data-act="quick" data-area="${UI.dlArea || ''}">+ Nuovo</button></div>
     <div class="chips" style="margin:8px 0"><span class="chip ${UI.dlArea ? 'off' : ''}" data-act="dlArea" data-a="">Tutte</span>${AREA_KEYS.map(k => `<span class="chip ${UI.dlArea === k ? '' : 'off'}" data-act="dlArea" data-a="${k}"><span class="dot" style="--c:${areaVar(k)}"></span>${esc(AREAS[k].n)}</span>`).join('')}</div>
-    ${gtasksBlock()}${sec('In ritardo', g.late)}${sec('Prossimi 14 giorni', g.two)}${sec('Più avanti', g.later)}${sec('Senza data', g.none)}
+    ${gtasksBlock()}${sec('In ritardo', g.late)}${sec('Prossimi 14 giorni', g.two)}${sec('Senza data', g.none)}${sec('Più avanti', g.later)}
     ${!list.length ? '<p class="muted">Niente in sospeso. 🎉</p>' : ''}
     ${done.length ? `<details style="margin-top:14px"><summary class="muted">Fatte (${done.length})</summary><div class="list" style="margin-top:6px">${done.map(dlItem).join('')}</div></details>` : ''}`;
 }
@@ -1313,6 +1313,20 @@ const GUESS = [
 function guessArea(t){ for(const [a, re] of GUESS) if(re.test(t)) return a; return 'altro'; }
 /* «+ Nuovo»: un solo modulo per tutto. Senza orario → «da fare»; con orario → impegno nella Settimana.
    preset: {area, date, who}; link: {classId, studentId} (aperto da una classe o da un allievo) */
+/* data scritta nel testo: «oggi», «domani», «lunedì», «settimana prossima», «15.12», «15/12» */
+function parseWhen(txt){
+  const t = today(), n = nrm(txt);
+  const next = i => { const w = wdIdx(t); return addD(t, (i - w + 7) % 7 || 7); };
+  if(/\bdopodomani\b/.test(n)) return addD(t, 2);
+  if(/\bdomani\b/.test(n)) return addD(t, 1);
+  if(/\b(oggi|stasera|stamattina)\b/.test(n)) return t;
+  const m = String(txt).match(/\b(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?\b/);
+  if(m){ const d = +m[1], mo = +m[2]; if(d >= 1 && d <= 31 && mo >= 1 && mo <= 12){ let y = m[3] ? +m[3] : new Date().getFullYear(); if(y < 100) y += 2000; let s = y + '-' + pad(mo) + '-' + pad(d); if(!m[3] && s < t) s = (y + 1) + '-' + pad(mo) + '-' + pad(d); return s; } }
+  const days = ['lunedi','martedi','mercoledi','giovedi','venerdi','sabato','domenica'];
+  for(let i = 0; i < 7; i++) if(new RegExp('\\b' + days[i] + '\\b').test(n)) return next(i);
+  if(/\b(settimana prossima|prossima settimana)\b/.test(n)) return next(0);
+  return '';
+}
 function quickAdd(text, link, preset){
   text = text || ''; preset = preset || {}; const fixed = !!(link && link.classId); link = link || {classId:'', studentId:''};
   const t = today(), wdN = n => { const d = parseD(t); const w = (d.getDay() + 6) % 7; return addD(t, (n - w + 7) % 7 || 7); };
@@ -1336,10 +1350,12 @@ function quickAdd(text, link, preset){
       if(fd.end && fd.end <= fd.start){ toast('L\'orario di fine è prima dell\'inizio'); return false; }
       put('events', Object.assign({title, area, date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', skip:[], who:preset.who || '', note:''}, ln)); toast('Impegno aggiunto alla Settimana');
     } else {
-      put('deadlines', Object.assign({title, area, date:fd.date, note:'', done:false, check:[]}, ln)); toast('Aggiunto ai «Da fare»');
+      put('deadlines', Object.assign({title, area, date:fd.date, note:'', done:false, check:[]}, ln));
+      if(UI.dlArea && UI.dlArea !== area){ UI.dlArea = ''; saveUI(); }
+      toast(fd.date ? `Aggiunto ai «Da fare» per ${fmtD(fd.date)}` : 'Aggiunto ai «Da fare» (senza data)');
     }
   });
-  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = !!preset.area || fixed;
+  const ta = $('#mbox textarea'), f = $('#mbox form'); let manual = !!preset.area || fixed, dateManual = !!preset.date;
   const setLink = l => { f.classId.value = l.classId || ''; $('#qa-stu').innerHTML = stuOpts(f.classId.value, l.studentId || ''); };
   const paint = () => {
     const a = f.area.value; $$('#qa-area .chip').forEach(c => c.classList.toggle('off', c.dataset.a !== a));
@@ -1350,15 +1366,16 @@ function quickAdd(text, link, preset){
   };
   const auto = () => {
     if(!fixed && ta.value.trim()){ const l = linkGuess(ta.value); if(l.classId) setLink(l); }
+    if(!dateManual){ f.date.value = parseWhen(ta.value); paint(); }
     if(f.classId.value){ f.area.value = 'scuola'; paint(); return; }
     if(!manual){ f.area.value = guessArea(ta.value); paint(); }
   };
   setLink(link);
-  ta.addEventListener('input', auto); f.date.addEventListener('change', paint); f.start.addEventListener('input', paint);
+  ta.addEventListener('input', auto); f.date.addEventListener('change', () => { dateManual = true; paint(); }); f.start.addEventListener('input', paint);
   f.classId.addEventListener('change', () => { $('#qa-stu').innerHTML = stuOpts(f.classId.value, ''); if(f.classId.value){ f.area.value = 'scuola'; paint(); } });
   ta.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); f.requestSubmit(); } });
   ACT.qaArea = d => { manual = true; f.area.value = d.a; if(d.a !== 'scuola') setLink({}); paint(); };
-  ACT.qaDate = d => { f.date.value = d.d; paint(); };
+  ACT.qaDate = d => { dateManual = true; f.date.value = d.d; paint(); };
   ACT.qaMore = () => {
     const fd = Object.fromEntries(new FormData(f)), base = {title:fd.title, area:fd.classId ? 'scuola' : fd.area, classId:fd.classId || '', studentId:fd.studentId || ''};
     if(fd.start) editEvent(null, null, Object.assign(base, {date:fd.date || t, start:fd.start, end:fd.end, recur:fd.weekly ? 'weekly' : '', who:preset.who || ''}));
