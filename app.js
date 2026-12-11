@@ -303,6 +303,7 @@ function render(){
   $('#main').innerHTML = V(a1);
   if(render.last === location.hash) window.scrollTo(0, y); else window.scrollTo(0, 0);
   render.last = location.hash;
+  if(typeof markSlots === 'function') markSlots();
   const fl = $('.li.flash'); if(fl){ fl.scrollIntoView({block:'center', behavior:'smooth'}); clearTimeout(render.ft); render.ft = setTimeout(() => { FLASH = ''; }, 4000); }
 }
 /* clic delegati: data-act="nome" data-id="…" */
@@ -896,15 +897,28 @@ function todaySchool(){
   const head = d === t ? 'Oggi a scuola' : `Prossimo giorno di scuola: ${fmtD(d)}`;
   return `<div class="card" style="border-top:4px solid var(--scuola);margin-bottom:12px"><div class="row"><h2 class="grow" style="margin:0">🏫 ${head}</h2><a href="#scuola" class="small">classi ›</a></div>
     <div class="list" style="margin-top:8px">${S.map(s => {
-      if(!s.classId) return `<div class="li"><span class="when" style="width:92px">${s.start}–${s.end}</span><div class="body"><b>${esc(s.what || s.cls)}</b></div></div>`;
+      if(!s.classId) return `<div class="li slot" data-s="${s.start}" data-e="${s.end}" data-today="${d === t ? 1 : ''}"><span class="when" style="width:92px">${s.start}–${s.end}<span class="slot-st small"></span></span><div class="body"><b>${esc(s.what || s.cls)}</b></div></div>`;
       const l = lessonOf(s.classId, d), prev = lastLesson(s.classId, d);
-      return `<div class="li"><span class="when" style="width:92px">${s.start}–${s.end}</span><div class="body">
+      return `<div class="li slot" data-s="${s.start}" data-e="${s.end}" data-today="${d === t ? 1 : ''}"><span class="when" style="width:92px">${s.start}–${s.end}<span class="slot-st small"></span></span><div class="body">
         <div class="row"><a href="#" data-act="goDiario" data-id="${s.classId}"><b>${esc(s.cls)}</b></a><span class="muted small">${esc(s.what || '')}${s.room ? ' · ' + esc(s.room) : ''}${(D.classes[s.classId] || {}).mine ? ' · la tua classe' : (D.classes[s.classId] || {}).dc ? ' · DC ' + esc(D.classes[s.classId].dc) : ''}</span>${flags(l)}</div>
         ${prev ? `<div class="small muted">Ultima volta (${fmtShort(prev.date)}): ${esc(prev.text)}</div>` : ''}
         <textarea rows="1" data-chg="lesTxt" data-c="${s.classId}" data-d="${d}" placeholder="Cosa fai oggi / cosa preparare…" style="margin-top:4px;min-height:38px">${esc(l ? l.text : '')}</textarea></div></div>`;
     }).join('')}</div>
     ${toPrint.length ? `<h3 style="margin-bottom:4px">🖨 Da stampare (prossimi 7 giorni)</h3><div class="list">${toPrint.map(x => `<div class="li"><input type="checkbox" data-chg="lesDone" data-c="${x.s.classId}" data-d="${x.d}" title="Stampato"><span class="when" style="width:80px">${fmtShort(x.d)}</span><div class="body"><b>${esc(x.s.cls)}</b> ${esc(x.l.text)}</div></div>`).join('')}</div>` : ''}</div>`;
 }
+/* lezione in corso: evidenziata; passate attenuate; la prossima con i minuti che mancano. Si aggiorna ogni minuto senza ridisegnare la pagina. */
+function markSlots(){
+  const now = new Date(), hm = pad(now.getHours()) + ':' + pad(now.getMinutes()), mins = x => +x.slice(0, 2) * 60 + +x.slice(3, 5);
+  const L = $$('.slot[data-today="1"]'); let nextDone = false;
+  L.forEach(el => {
+    const a = el.dataset.s, b = el.dataset.e, st = $('.slot-st', el);
+    const cur = a <= hm && hm < b, past = b <= hm, next = !cur && !past && !nextDone && !L.some(x => x.dataset.s <= hm && hm < x.dataset.e);
+    if(next) nextDone = true;
+    el.classList.toggle('now', cur); el.classList.toggle('past', past); el.classList.toggle('next', next);
+    st.innerHTML = cur ? `<br><b>in corso</b><br>ancora ${mins(b) - mins(hm)} min` : next ? `<br>tra ${mins(a) - mins(hm)} min` : past ? '<br>fatta' : '';
+  });
+}
+setInterval(() => { if(document.visibilityState === 'visible') markSlots(); }, 30000);
 ACT.goDiario = d => { UI.ctab = 'diario'; saveUI(); go('scuola/' + d.id); };
 ACT.lesTxt = (d, el) => { const v = el.value; setLesson(d.c, d.d, {text:v, print:/da stampare|stampar/i.test(v) || (lessonOf(d.c, d.d) || {}).print || false, sub:/supplenz/i.test(v) || (lessonOf(d.c, d.d) || {}).sub || false}); toast('Salvato'); };
 ACT.lesDone = (d, el) => { setLesson(d.c, d.d, {done:el.checked}); render(); };
