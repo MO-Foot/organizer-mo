@@ -304,7 +304,7 @@ function modal(html, onSave){
   $('#mbox').innerHTML = html; $('#modal').classList.remove('hidden');
   $('#mbox').classList.remove('wide');
   const f = $('#mbox form');
-  if(f) f.onsubmit = ev => { ev.preventDefault(); const fd = Object.fromEntries(new FormData(f)); if(onSave(fd, f) !== false) closeModal(); };
+  if(f) f.onsubmit = ev => { ev.preventDefault(); const fd = Object.fromEntries(new FormData(f)); let r; try{ r = onSave(fd, f); }catch(e){ console.error(e); toast('Non salvato, errore: ' + e.message); return; } if(r !== false) closeModal(); };
   const first = $('#mbox input:not([type=hidden]), #mbox textarea'); if(first && window.innerWidth > 820) first.focus();
 }
 function closeModal(){ $('#modal').classList.add('hidden'); $('#mbox').classList.remove('wide'); $('#mbox').innerHTML = ''; render(); }
@@ -382,8 +382,9 @@ function linkGuess(t){
   const has = w => w && n.includes(' ' + nrm(w).replace(/[^a-z0-9 ]/g, ' ') + ' ');
   const m = String(t).match(/\b([1-4][a-zA-Z])\b/); const c = m ? clsByName(m[1]) : null;
   let S = [];
-  if(c){ const L = stuOf(c.id); S = L.filter(s => has(s.last)); if(S.length !== 1){ const F = L.filter(s => has(s.first.split(' ')[0]) && (!S.length || S.includes(s))); if(F.length) S = F; } }
-  else S = all('students').filter(s => has(s.last) && has(s.first.split(' ')[0]));
+  const fn = s => String(s.first || '').split(' ')[0];
+  if(c){ const L = stuOf(c.id); S = L.filter(s => has(s.last)); if(S.length !== 1){ const F = L.filter(s => has(fn(s)) && (!S.length || S.includes(s))); if(F.length) S = F; } }
+  else S = all('students').filter(s => has(s.last) && has(fn(s)));
   const st = S.length === 1 ? S[0] : null;
   return {classId:c ? c.id : st ? st.classId : '', studentId:st ? st.id : ''};
 }
@@ -1471,7 +1472,8 @@ function quickAdd(text, link, preset){
     }
     $('#qa-kind').textContent = f.start.value ? `Con l'orario diventa un impegno nella Settimana${f.date.value ? '' : ' (oggi)'}.` : 'Senza orario finisce nei «Da fare». Ambito e classe si scelgono da soli da quello che scrivi: toccali per cambiarli. Invio per salvare.';
   };
-  const auto = () => {
+  const auto = () => { try{ auto0(); }catch(e){ console.error(e); } };
+  const auto0 = () => {
     if(!fixed && ta.value.trim()){ const l = linkGuess(ta.value); if(l.classId) setLink(l); }
     if(!dateManual){ f.date.value = parseWhen(ta.value); paint(); }
     if(f.classId.value){ f.area.value = 'scuola'; paint(); return; }
@@ -1480,7 +1482,7 @@ function quickAdd(text, link, preset){
   setLink(link);
   ta.addEventListener('input', auto); f.date.addEventListener('change', () => { dateManual = true; paint(); }); f.start.addEventListener('input', paint);
   f.classId.addEventListener('change', () => { $('#qa-stu').innerHTML = stuOpts(f.classId.value, ''); if(f.classId.value){ f.area.value = 'scuola'; paint(); } });
-  ta.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); f.requestSubmit(); } });
+  ta.addEventListener('keydown', e => { if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); if(f.requestSubmit) f.requestSubmit(); else f.querySelector('button.pri').click(); } });
   ACT.qaArea = d => { manual = true; f.area.value = d.a; if(d.a !== 'scuola') setLink({}); paint(); };
   ACT.qaDate = d => { dateManual = true; f.date.value = d.d; paint(); };
   ACT.qaMore = () => {
